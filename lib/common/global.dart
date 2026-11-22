@@ -75,6 +75,8 @@ final EhHttpOverrides ehHttpOverrides = EhHttpOverrides();
 class Global {
   // 是否第一次打开
   static bool isFirstOpen = false;
+  static bool _isIPad = false;
+  static bool get isIPad => _isIPad;
   static bool inDebugMode = false;
   static bool isFirstReOpenEhSetting = true;
 
@@ -116,6 +118,15 @@ class Global {
   static Future<void> init() async {
     // 判断是否debug模式
     inDebugMode = kDebugMode;
+    if (GetPlatform.isIOS) {
+      try {
+        _isIPad = (await deviceInfo.iosInfo).model == 'iPad';
+      } on PlatformException catch (error) {
+        logger.w('Unable to read iOS device model', error: error);
+      } on MissingPluginException catch (error) {
+        logger.w('Unable to read iOS device model', error: error);
+      }
+    }
 
     if (GetPlatform.isMobile) {
       await FlutterDownloader.initialize(debug: kDebugMode, ignoreSsl: true);

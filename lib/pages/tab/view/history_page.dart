@@ -1,4 +1,5 @@
 import 'package:eros_fe/common/controller/history_controller.dart';
+import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/pages/tab/controller/history_view_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
@@ -104,7 +105,14 @@ class _HistoryTabState extends State<HistoryTab> {
               height: context.mediaQueryPadding.top,
             ),
             maxExtentProtoType: navigationBar,
-            builder: (_, __, ___) => navigationBar,
+            builder: (_, _, maxExtent) => ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: maxExtent,
+                maxHeight: maxExtent,
+                child: navigationBar,
+              ),
+            ),
           ),
         ),
         // CupertinoSliverNavigationBar(
@@ -133,6 +141,7 @@ class _HistoryTabState extends State<HistoryTab> {
 
     return SplitLeftScrollScope.pageScaffold(
       context,
+      isolateStatusBar: Global.isIPad,
       child: SizeCacheWidget(child: customScrollView),
     );
   }

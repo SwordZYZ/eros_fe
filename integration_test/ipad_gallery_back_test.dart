@@ -2,6 +2,10 @@ import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:eros_fe/common/controller/gallerycache_controller.dart';
+import 'package:eros_fe/common/controller/history_controller.dart';
+import 'package:eros_fe/common/controller/localfav_controller.dart';
+import 'package:eros_fe/common/controller/quicksearch_controller.dart';
+import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/main.dart' as app;
@@ -12,13 +16,17 @@ import 'package:eros_fe/pages/gallery/view/sliver/slivers.dart';
 import 'package:eros_fe/pages/item/gallery_item.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_sublist_controller.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_tabbar_controller.dart';
+import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
+import 'package:eros_fe/pages/tab/controller/toplist_controller.dart';
 import 'package:eros_fe/pages/tab/view/empty.dart';
 import 'package:eros_fe/pages/tab/view/history_page.dart';
 import 'package:eros_fe/pages/tab/view/home_page_large.dart';
 import 'package:eros_fe/pages/tab/view/resizable_split_view.dart';
+import 'package:eros_fe/pages/tab/view/search_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_profiles_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_tabbar_page.dart';
+import 'package:eros_fe/widget/link_scroll_bar.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +39,21 @@ import '../tool/fixtures/ios_mlkit_images.dart';
 const _profileId = 'ipad-gallery-back-fixture';
 const _coverUrl = 'https://fixture.invalid/ipad-gallery-back.png';
 const _coldNarrow = bool.fromEnvironment('IOS_IPAD_GROUP_COLD_NARROW');
+const _returnCase = String.fromEnvironment('IOS_RETURN_CASE');
+
+class _OfflineQuickSearch extends QuickSearchController {
+  @override
+  Future<void> syncQuickSearch() async {}
+}
+
+class _FixtureTopList extends TopListViewController {
+  _FixtureTopList(this.items);
+
+  final List<GalleryProvider> items;
+
+  @override
+  Future<void> firstLoad() async => change(items, status: RxStatus.success());
+}
 
 class _FixtureList extends CustomSubListController {
   _FixtureList(this.items, {String profileId = _profileId})
@@ -108,7 +131,7 @@ void main() {
       : 'iPad detail back preserves the left list position';
   testWidgets(testName, (tester) async {
     final physicalSize = tester.view.physicalSize;
-    if (_coldNarrow) {
+    if (_coldNarrow || _returnCase == 'single') {
       final pixelRatio = tester.view.devicePixelRatio;
       tester.view.physicalSize = Size(540 * pixelRatio, 800 * pixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
@@ -117,6 +140,10 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
     }
     await app.main();
+    if (_returnCase.isNotEmpty) {
+      GetInstance().markAsDirty<QuickSearchController>();
+      Get.put<QuickSearchController>(_OfflineQuickSearch(), permanent: true);
+    }
     final groups = List.generate(
       5,
       (index) => CustomProfile(
@@ -134,6 +161,11 @@ void main() {
     settings.jpnTitleInGalleryPage = true;
     addTearDown(() => settings.jpnTitleInGalleryPage = showJapanese);
     final items = _seedGalleries();
+    if (_returnCase == 'single') {
+      Get.find<LocalFavController>().loacalFavs.assignAll(items);
+      GetInstance().markAsDirty<TopListViewController>();
+      Get.lazyPut<TopListViewController>(() => _FixtureTopList(items));
+    }
     for (final group in groups) {
       Get.lazyPut<CustomSubListController>(
         () => _FixtureList(
@@ -228,7 +260,146 @@ void main() {
 
     expect(tester.takeException(), isNull, reason: 'fixture startup');
 
+    Future<void> sendStatusBarTap() async {
+      const channel = SystemChannels.statusBar;
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('handleScrollToTop')),
+        null,
+      );
+    }
+
     final split = find.byType(TabHomeLarge);
+    if (_returnCase.isNotEmpty) {
+      expect(split, _returnCase == 'split' ? findsOneWidget : findsNothing);
+      final failures = <String>[];
+
+      Future<void> checkDetailReturn(
+        String name, {
+        bool viaLink = false,
+      }) async {
+        await tester.drag(
+          cardFinder(visibleCards().last),
+          const Offset(0, -850),
+        );
+        await settleNavigation();
+        final before = location();
+        expect(before.pixels, greaterThan(0), reason: name);
+        final visible = visibleCards();
+        expect(visible.length, greaterThan(1));
+        final linkTarget =
+            (visible.last.widget as GalleryItemWidget).galleryProvider.gid;
+        await tester.tap(cardFinder(visible.first));
+        await waitForDetail();
+        if (viaLink) {
+          NavigatorUtil.goGalleryPage(
+            url: 'https://e-hentai.org/g/$linkTarget/localfixture/',
+          );
+          await waitForDetail();
+          expect(
+            find.descendant(
+              of: gallery,
+              matching: find.text(
+                'Local gallery ${int.parse(linkTarget!) - 950003000}',
+              ),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(back.hitTestable());
+          await waitForDetail();
+        }
+        await tester.tap(back.hitTestable());
+        await settleNavigation();
+        expect(gallery, findsNothing);
+        final afterBack = location();
+        await sendStatusBarTap();
+        await settleNavigation();
+        final afterEvent = location();
+        debugPrint(
+          'IPAD_STATUS_BAR_RETURN $name before=$before '
+          'afterBack=$afterBack afterEvent=$afterEvent',
+        );
+        if ([afterBack, afterEvent].any(
+          (point) =>
+              point.gid != before.gid ||
+              (point.y - before.y).abs() > 1 ||
+              (point.pixels - before.pixels).abs() > 1,
+        )) {
+          failures.add(name);
+        }
+      }
+
+      if (_returnCase == 'single') {
+        final entries = Get.find<HistoryController>().histories;
+        entries
+          ..clear()
+          ..addAll([
+            for (final (index, item) in items.indexed)
+              item.copyWith(lastViewTime: (items.length - index).oN),
+          ]);
+        Get.toNamed<void>(EHRoutes.history);
+        await settleNavigation();
+        final history = find.byType(HistoryTab);
+        expect(history, findsOneWidget);
+        await checkDetailReturn('single history');
+        // Reveal the history toolbar before leaving the fixture route.
+        Scrollable.of(
+          visibleCards().first,
+          axis: Axis.vertical,
+        ).position.jumpTo(0);
+        await settleNavigation();
+        final historyBack = find.descendant(
+          of: history,
+          matching: find.byType(CupertinoNavigationBarBackButton),
+        );
+        await tester.tap(historyBack.hitTestable());
+        await settleNavigation();
+        expect(history, findsNothing);
+        await checkDetailReturn('single gallery');
+      }
+      for (final type in [SearchType.normal, SearchType.favorite]) {
+        NavigatorUtil.goSearchPage(searchType: type);
+        await settleNavigation();
+        final search = find.byType(GallerySearchPage);
+        expect(search, findsOneWidget);
+        final controller = Get.find<SearchPageController>(
+          tag: searchPageCtrlTag,
+        );
+        controller.searchFocusNode.unfocus();
+        controller.listType = ListType.gallery;
+        controller.change(items, status: RxStatus.success());
+        await settleNavigation();
+        await checkDetailReturn(
+          '$_returnCase ${type.name} search',
+          viaLink: _returnCase == 'split' && type == SearchType.normal,
+        );
+        final searchBack = find.descendant(
+          of: search,
+          matching: find.byType(CupertinoNavigationBarBackButton),
+        );
+        await tester.tap(searchBack.hitTestable());
+        await settleNavigation();
+        expect(search, findsNothing);
+      }
+      if (_returnCase == 'single') {
+        for (final (name, label) in [
+          ('favorites', L10n.current.tab_favorite),
+          ('ranking', L10n.current.tab_toplist),
+        ]) {
+          final tab = find.descendant(
+            of: find.byType(CupertinoTabBar),
+            matching: find.text(label),
+          );
+          await tester.tap(tab.hitTestable());
+          await settleNavigation();
+          await checkDetailReturn('single $name');
+        }
+      }
+      expect(failures, isEmpty);
+      expect(tester.takeException(), isNull);
+      return;
+    }
+
     final insets = await const MethodChannel(
       'eros_fe/window_layout',
     ).invokeMapMethod<String, double>('windowControlInsets');
@@ -238,9 +409,12 @@ void main() {
       matching: find.text(label),
     );
     final groupLabel = groupLabelFor(groups.first.name);
-    final indicator = find.descendant(
-      of: find.byType(CustomTabBar),
-      matching: find.byType(TitleIndicator),
+    final tabBar = find.byType(LinkScrollBar);
+    final indicatorCanvas = find.descendant(
+      of: tabBar,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is CustomPaint && widget.foregroundPainter != null,
+      ),
     );
     final groupMenu = find.descendant(
       of: find.byType(CustomTabBar),
@@ -252,25 +426,22 @@ void main() {
     ({double gap, double labelOffset}) checkGroupLayout() {
       final row = tester.getRect(find.byType(CustomTabBar));
       final label = tester.getRect(groupLabel);
-      final line = tester.getRect(indicator);
+      final indicatorBottom = tester.getRect(indicatorCanvas).bottom;
+      final gap =
+          indicatorBottom -
+          tester.widget<LinkScrollBar>(tabBar).indicatorHeight -
+          label.bottom;
       expect(row.height, closeTo(38, 0.5));
-      expect(line.bottom, closeTo(row.bottom, 0.5));
-      expect(line.top - label.bottom, inInclusiveRange(0, 9));
+      expect(indicatorBottom, closeTo(row.bottom, 0.5));
+      expect(gap, inInclusiveRange(0, 9));
       expect(tester.getCenter(groupMenu).dy, closeTo(label.center.dy, 1));
-      return (
-        gap: line.top - label.bottom,
-        labelOffset: label.center.dy - row.top,
-      );
+      return (gap: gap, labelOffset: label.center.dy - row.top);
     }
 
     Future<void> checkGroupSwitching(String layout) async {
       final controller = Get.find<CustomTabbarController>();
       for (final group in [...groups.skip(1), groups.first]) {
         final label = groupLabelFor(group.name);
-        final item = find.ancestor(
-          of: label,
-          matching: find.byType(InnerLinkTabItem),
-        );
         expect(label.hitTestable(), findsOneWidget, reason: layout);
         await tester.tap(label);
         await tester.pump(const Duration(milliseconds: 500));
@@ -282,8 +453,11 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
         }
         expect(
-          tester.widget<InnerLinkTabItem>(item).selected,
-          isTrue,
+          tester.widget<Text>(label).style?.color,
+          CupertinoDynamicColor.resolve(
+            CupertinoColors.activeBlue,
+            tester.element(label),
+          ),
           reason: '$layout: ${group.name} label became selected',
         );
         expect(
@@ -388,15 +562,6 @@ void main() {
     checkLeading(inToolbar(find.byIcon(CupertinoIcons.ellipsis_circle)));
     tabMap.assignAll(previousTabs);
     await settleNavigation();
-
-    Future<void> sendStatusBarTap() async {
-      const channel = SystemChannels.statusBar;
-      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        channel.name,
-        channel.codec.encodeMethodCall(const MethodCall('handleScrollToTop')),
-        null,
-      );
-    }
 
     final failures = <String>[];
     for (final replace in [false, true]) {

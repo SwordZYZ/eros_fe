@@ -1,3 +1,4 @@
+import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/models/base/eh_models.dart';
 import 'package:eros_fe/pages/tab/controller/toplist_controller.dart';
@@ -198,6 +199,7 @@ class _ToplistTabState extends State<ToplistTab> {
       final hideTopBarOnScroll = _ehSettingService.hideTopBarOnScroll;
       return SplitLeftScrollScope.pageScaffold(
         context,
+        isolateStatusBar: Global.isIPad,
         navigationBar: hideTopBarOnScroll ? null : navigationBar,
         child: SizeCacheWidget(child: customScrollView),
       );

@@ -51,6 +51,7 @@ class _FavoriteTabTabBarPageState extends State<FavoriteTabTabBarPage> {
 
       return SplitLeftScrollScope.pageScaffold(
         context,
+        isolateStatusBar: Global.isIPad,
         // navigationBar: navigationBar,
         child: SizeCacheWidget(child: scrollView),
       );
