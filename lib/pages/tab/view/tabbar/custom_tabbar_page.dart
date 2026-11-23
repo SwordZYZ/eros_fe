@@ -45,6 +45,7 @@ class _CustomTabbarListState extends State<CustomTabbarList> {
 
       return SplitLeftScrollScope.pageScaffold(
         context,
+        isolateStatusBar: Global.isIPad,
         child: SizeCacheWidget(child: scrollView),
       );
 

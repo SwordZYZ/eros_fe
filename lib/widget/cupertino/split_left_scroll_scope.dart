@@ -8,9 +8,11 @@ class SplitLeftScrollScope extends StatefulWidget {
   static Widget pageScaffold(
     BuildContext context, {
     ObstructingPreferredSizeWidget? navigationBar,
+    bool isolateStatusBar = false,
     required Widget child,
   }) {
-    if (context.findAncestorWidgetOfExactType<SplitLeftScrollScope>() == null) {
+    if (!isolateStatusBar &&
+        context.findAncestorWidgetOfExactType<SplitLeftScrollScope>() == null) {
       return CupertinoPageScaffold(navigationBar: navigationBar, child: child);
     }
 

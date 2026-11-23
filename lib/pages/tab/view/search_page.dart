@@ -10,6 +10,7 @@ import 'package:eros_fe/pages/gallery/view/gallery_widget.dart';
 import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/pages/tab/view/gallery_base.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
+import 'package:eros_fe/widget/cupertino/split_left_scroll_scope.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:extended_sliver/extended_sliver.dart';
 import 'package:flutter/cupertino.dart';
@@ -225,7 +226,9 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
     final paginationBySearchField =
         backInset > 0 && constraints.maxWidth < _inlinePaginationMinWidth;
 
-    final Widget cpf = CupertinoPageScaffold(
+    return SplitLeftScrollScope.pageScaffold(
+      context,
+      isolateStatusBar: Global.isIPad,
       // navigationBar: GetPlatform.isAndroid || GetPlatform.isDesktop
       //     ? getNavigationBar(context)
       //     : null,
@@ -274,8 +277,6 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
         ],
       ),
     );
-
-    return cpf;
   }
 
   Widget _buildSearchResult(BuildContext context) {
