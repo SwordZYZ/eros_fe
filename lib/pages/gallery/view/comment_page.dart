@@ -5,6 +5,7 @@ import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/gallery/controller/comment_controller.dart';
 import 'package:eros_fe/pages/gallery/view/const.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -49,8 +50,9 @@ class _CommentPageState extends State<CommentPage>
     super.build(context);
     // logger.d('pageCtrlTag $pageCtrlTag');
     return CupertinoPageScaffold(
-      navigationBar: CupertinoNavigationBar(
-        middle: Text(L10n.of(context).gallery_comments),
+      navigationBar: WindowAwareToolbar(
+        enabled: Global.isIPad,
+        title: Text(L10n.of(context).gallery_comments),
         previousPageTitle: L10n.of(context).back,
       ),
       child: Stack(

@@ -364,7 +364,7 @@ class DefaultTabViewController extends TabViewController {
     );
   }
 
-  Widget? getLeading(BuildContext context) {
+  Widget? getLeading(BuildContext context, {bool applyWindowInset = true}) {
     if (Navigator.of(context).canPop()) {
       return null;
     }
@@ -393,7 +393,9 @@ class DefaultTabViewController extends TabViewController {
 
           return alignInToolbar
               ? Padding(
-                  padding: EdgeInsetsDirectional.only(start: windowInset + 8),
+                  padding: EdgeInsetsDirectional.only(
+                    start: (applyWindowInset ? windowInset : 0) + 8,
+                  ),
                   child: leading,
                 )
               : leading;

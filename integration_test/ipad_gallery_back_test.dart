@@ -11,6 +11,7 @@ import 'package:eros_fe/index.dart';
 import 'package:eros_fe/main.dart' as app;
 import 'package:eros_fe/pages/gallery/controller/gallery_page_state.dart';
 import 'package:eros_fe/pages/gallery/gallery_repository.dart';
+import 'package:eros_fe/pages/gallery/view/comment_page.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/gallery_page.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/slivers.dart';
 import 'package:eros_fe/pages/item/gallery_item.dart';
@@ -26,7 +27,8 @@ import 'package:eros_fe/pages/tab/view/resizable_split_view.dart';
 import 'package:eros_fe/pages/tab/view/search_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_profiles_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_tabbar_page.dart';
-import 'package:eros_fe/widget/link_scroll_bar.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
+import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +42,7 @@ const _profileId = 'ipad-gallery-back-fixture';
 const _coverUrl = 'https://fixture.invalid/ipad-gallery-back.png';
 const _coldNarrow = bool.fromEnvironment('IOS_IPAD_GROUP_COLD_NARROW');
 const _returnCase = String.fromEnvironment('IOS_RETURN_CASE');
+const _toolbarPilot = bool.fromEnvironment('IOS_IPAD_TOOLBAR_PILOT');
 
 class _OfflineQuickSearch extends QuickSearchController {
   @override
@@ -126,7 +129,9 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  const testName = _coldNarrow
+  const testName = _toolbarPilot
+      ? 'history and comments share the window-aware toolbar'
+      : _coldNarrow
       ? 'iPad single-column launch switches configured groups'
       : 'iPad detail back preserves the left list position';
   testWidgets(testName, (tester) async {
@@ -270,6 +275,187 @@ void main() {
     }
 
     final split = find.byType(TabHomeLarge);
+    if (_toolbarPilot) {
+      const isSplit = _returnCase == 'split';
+      expect(split, isSplit ? findsOneWidget : findsNothing);
+      expect(Global.isIPad, isTrue);
+      final showComments = settings.showComments;
+      final onlyUploader = settings.showOnlyUploaderComment;
+      settings.showComments = true;
+      settings.showOnlyUploaderComment = false;
+      addTearDown(() {
+        settings.showComments = showComments;
+        settings.showOnlyUploaderComment = onlyUploader;
+      });
+
+      const channel = MethodChannel('eros_fe/window_layout');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      Future<void> setInset(double inset) async {
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'windowControlInsets');
+          return {'left': inset, 'right': 0.0};
+        });
+        await messenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(
+            const MethodCall('windowLayoutChanged'),
+          ),
+          null,
+        );
+        await tester.pump();
+        await tester.pump();
+      }
+
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await setInset(48);
+      expect(WindowControlInsets.of(visibleCards().first).left, 48);
+
+      Finder toolbarOn(Finder page) =>
+          find.descendant(of: page, matching: find.byType(WindowAwareToolbar));
+      Finder titleOn(Finder bar, String label) =>
+          find.descendant(of: bar, matching: find.text(label)).hitTestable();
+      Finder backOn(Finder bar) => find
+          .descendant(
+            of: bar,
+            matching: find.byType(CupertinoNavigationBarBackButton),
+          )
+          .hitTestable();
+      void checkToolbar(Finder bar, Finder title, double inset) {
+        final back = backOn(bar);
+        final visibleBar = find.ancestor(of: back, matching: bar);
+        expect(visibleBar, findsOneWidget);
+        expect(
+          tester.getCenter(title).dx,
+          closeTo(tester.getCenter(visibleBar).dx, 0.5),
+        );
+        final safeLeft = MediaQuery.paddingOf(tester.element(visibleBar)).left;
+        expect(
+          tester.getTopLeft(back).dx - tester.getTopLeft(visibleBar).dx,
+          closeTo(safeLeft + inset, 0.5),
+        );
+      }
+
+      final entries = Get.find<HistoryController>().histories;
+      final originalEntries = entries.toList();
+      entries
+        ..clear()
+        ..addAll(items);
+      addTearDown(
+        () => entries
+          ..clear()
+          ..addAll(originalEntries),
+      );
+      Get.toNamed<void>(EHRoutes.history, id: isSplit ? 1 : null);
+      await settleNavigation();
+      final history = find.byType(HistoryTab);
+      final historyBar = toolbarOn(history);
+      final historyTitle = titleOn(historyBar, L10n.current.tab_history);
+      checkToolbar(historyBar, historyTitle, 48);
+      await setInset(0);
+      checkToolbar(historyBar, historyTitle, 0);
+      await setInset(48);
+      checkToolbar(historyBar, historyTitle, 48);
+
+      final historyList = find.descendant(
+        of: history,
+        matching: find.byType(CustomScrollView),
+      );
+      final scroll = tester
+          .state<ScrollableState>(
+            find
+                .descendant(of: historyList, matching: find.byType(Scrollable))
+                .first,
+          )
+          .position;
+      // Leave the floating title visible at a nonzero list offset.
+      scroll.jumpTo(12);
+      await settleNavigation();
+      expect(scroll.pixels, closeTo(12, 0.5));
+      await tester.tap(historyTitle);
+      await settleNavigation();
+      expect(scroll.pixels, closeTo(0, 0.5));
+      await tester.tap(backOn(historyBar));
+      await settleNavigation();
+      expect(history, findsNothing);
+      debugPrint(
+        'TOOLBAR_PILOT $_returnCase history center, insets and taps passed',
+      );
+
+      await tester.tap(cardFinder(visibleCards().first));
+      await waitForDetail();
+      final commentsLabel = L10n.current.gallery_comments;
+      final link = find.descendant(
+        of: gallery,
+        matching: find.text(commentsLabel),
+      );
+      await tester.ensureVisible(link);
+      await settleNavigation();
+      expect(link.hitTestable(), findsOneWidget);
+      final comment = find.byType(CommentPage);
+      final commentBar = toolbarOn(comment);
+      final commentTitle = titleOn(commentBar, commentsLabel);
+      const expectedInset = isSplit ? 0.0 : 48.0;
+      final labelBack = L10n.current.back;
+      final paneLeft = tester.getTopLeft(gallery).dx;
+      final visibleButtons = find.byElementPredicate((element) {
+        final widget = element.widget;
+        if (widget is! CupertinoNavigationBarBackButton ||
+            widget.previousPageTitle != labelBack) {
+          return false;
+        }
+        var visible = true;
+        element.visitAncestorElements((ancestor) {
+          final widget = ancestor.widget;
+          visible = widget is! Visibility || widget.visible;
+          return visible;
+        });
+        return visible;
+      });
+
+      Future<void> checkCommentTransition() async {
+        await tester.pump();
+        var foundIntermediateFrame = false;
+        for (var frame = 0; frame < 12; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          for (final button in visibleButtons.evaluate()) {
+            final rect = tester.getRect(
+              find.byElementPredicate((e) => identical(e, button)),
+            );
+            expect(
+              rect.left,
+              greaterThanOrEqualTo(paneLeft + expectedInset - 0.5),
+            );
+            foundIntermediateFrame |=
+                button.findAncestorWidgetOfExactType<WindowAwareToolbar>() ==
+                    null ||
+                ModalRoute.of(button)?.animation?.isAnimating == true;
+          }
+        }
+        expect(
+          foundIntermediateFrame,
+          isTrue,
+          reason: 'sampled a visible button during the page transition',
+        );
+        await settleNavigation();
+      }
+
+      await tester.tap(link.hitTestable());
+      await checkCommentTransition();
+      checkToolbar(commentBar, commentTitle, expectedInset);
+      await setInset(0);
+      checkToolbar(commentBar, commentTitle, 0);
+      await setInset(48);
+      checkToolbar(commentBar, commentTitle, expectedInset);
+      await tester.tap(backOn(commentBar));
+      await checkCommentTransition();
+      expect(comment, findsNothing);
+      expect(gallery, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      debugPrint(
+        'TOOLBAR_PILOT $_returnCase comments center, insets, transition and tap passed',
+      );
+      return;
+    }
     if (_returnCase.isNotEmpty) {
       expect(split, _returnCase == 'split' ? findsOneWidget : findsNothing);
       final failures = <String>[];

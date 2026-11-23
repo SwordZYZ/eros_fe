@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:eros_fe/pages/tab/view/resizable_split_view.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,63 @@ const _groupList = ValueKey('group-list');
 const _groupEditor = ValueKey('group-editor');
 
 void main() {
+  testWidgets('toolbar keeps an asymmetric title centered as insets change', (
+    tester,
+  ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var inset = 48.0;
+    messenger.setMockMethodCallHandler(_channel, (_) async => {'left': inset});
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+    tester.view.physicalSize =
+        const Size(320, 640) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      WindowControlInsetsScope(
+        child: CupertinoApp(
+          navigatorKey: navigator,
+          home: const CupertinoPageScaffold(child: SizedBox.expand()),
+        ),
+      ),
+    );
+    await tester.pump();
+    const label = 'Long toolbar title in a narrow pane';
+    navigator.currentState!.push<void>(
+      CupertinoPageRoute(
+        builder: (_) => const CupertinoPageScaffold(
+          navigationBar: WindowAwareToolbar(
+            enabled: true,
+            title: Text(label),
+            trailing: SizedBox(width: 40, height: 32),
+          ),
+          child: SizedBox.expand(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final title = find.text(label);
+    final back = find.byType(CupertinoNavigationBarBackButton).hitTestable();
+    expect(tester.getCenter(title).dx, closeTo(160, 0.01));
+    expect(tester.getTopLeft(back).dx, closeTo(48, 0.01));
+    expect(
+      tester.getTopLeft(title).dx,
+      greaterThan(tester.getTopRight(back).dx),
+    );
+    final windowedTitleWidth = tester.getSize(title).width;
+
+    inset = 0;
+    await _notifyWindowLayoutChanged(messenger);
+    await tester.pump();
+    expect(tester.getCenter(title).dx, closeTo(160, 0.01));
+    expect(tester.getTopLeft(back).dx, closeTo(0, 0.01));
+    expect(tester.getSize(title).width, greaterThan(windowedTitleWidth));
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+  }, variant: _ipad);
+
   testWidgets(
     'waits for the window before exposing full-width and split routes',
     (tester) async {
@@ -233,9 +291,15 @@ void main() {
     expect(_insetsAt(tester, toolbar), const EdgeInsets.only(left: 48));
   }, variant: _ipad);
 
-  testWidgets('uses the same chevron position throughout push and pop', (
-    tester,
-  ) async {
+  _testChevronTransition(pilot: false);
+  _testChevronTransition(pilot: true);
+}
+
+void _testChevronTransition({required bool pilot}) {
+  final name = pilot
+      ? 'keeps the chevrons aligned during a native-to-pilot Hero'
+      : 'uses the same chevron position throughout push and pop';
+  testWidgets(name, (tester) async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
@@ -260,13 +324,19 @@ void main() {
         CupertinoPageRoute(
           builder: (_) => CupertinoPageScaffold(
             key: key,
-            navigationBar: CupertinoNavigationBar(
-              middle: Text(key.toString()),
-              // The editor and its parent can have different trailing padding.
-              padding: key == _groupEditor
-                  ? const EdgeInsetsDirectional.only(end: 16)
-                  : null,
-            ).withWindowAwareBackButton(),
+            navigationBar: pilot && key == _groupEditor
+                ? WindowAwareToolbar(
+                    enabled: true,
+                    title: Text(key.toString()),
+                    padding: const EdgeInsetsDirectional.only(end: 16),
+                  )
+                : CupertinoNavigationBar(
+                    middle: Text(key.toString()),
+                    // The editor and parent can have different end padding.
+                    padding: key == _groupEditor
+                        ? const EdgeInsetsDirectional.only(end: 16)
+                        : null,
+                  ).withWindowAwareBackButton(),
             child: const SizedBox.expand(),
           ),
         ),
