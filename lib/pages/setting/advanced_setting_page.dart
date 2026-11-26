@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:eros_fe/common/controller/cache_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
 import 'package:eros_fe/const/locale.dart';
 import 'package:eros_fe/index.dart';
@@ -55,7 +55,7 @@ class ListViewAdvancedSetting extends StatelessWidget {
               onTap: () {
                 Get.toNamed(
                   EHRoutes.imageHide,
-                  id: isLayoutLarge ? 2 : null,
+                  id: RightPaneNavigator.idFor(context),
                 );
               },
             ),
@@ -65,7 +65,7 @@ class ListViewAdvancedSetting extends StatelessWidget {
               onTap: () {
                 Get.toNamed(
                   EHRoutes.blockers,
-                  id: isLayoutLarge ? 2 : null,
+                  id: RightPaneNavigator.idFor(context),
                 );
               },
             ),
@@ -108,7 +108,7 @@ class ListViewAdvancedSetting extends StatelessWidget {
                 onTap: () {
                   Get.toNamed(
                     EHRoutes.proxySetting,
-                    id: isLayoutLarge ? 2 : null,
+                    id: RightPaneNavigator.idFor(context),
                   );
                 },
               );
@@ -177,7 +177,7 @@ class ListViewAdvancedSetting extends StatelessWidget {
               onTap: () {
                 Get.toNamed(
                   EHRoutes.logfile,
-                  id: isLayoutLarge ? 2 : null,
+                  id: RightPaneNavigator.idFor(context),
                 );
               },
             ),

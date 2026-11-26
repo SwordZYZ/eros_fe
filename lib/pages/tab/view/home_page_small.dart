@@ -1,3 +1,4 @@
+import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/const/const.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
@@ -26,7 +27,7 @@ class TabHomeSmall extends GetView<TabHomeController> {
             return CupertinoTabView(
               builder: (BuildContext context) {
                 final page = controller.viewList[index];
-                if (isLayoutLarge &&
+                if ((isLayoutLarge || Global.isIPad) &&
                     defaultTargetPlatform == TargetPlatform.iOS) {
                   return SplitLeftScrollScope(child: page);
                 }

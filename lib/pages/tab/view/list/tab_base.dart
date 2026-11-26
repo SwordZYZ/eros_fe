@@ -1,4 +1,5 @@
 import 'package:eros_fe/common/controller/block_controller.dart';
+import 'package:eros_fe/common/controller/gallerycache_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/item/controller/galleryitem_controller.dart';
@@ -320,30 +321,53 @@ Widget getGallerySliverList(
   int? lastTopItemIndex,
   Rx<ListModeEnum>? listMode,
   bool keepPosition = false,
+  bool includeCachedJapaneseTitles = false,
 }) {
   final EhSettingService ehSettingService = Get.find();
   final _key = key ?? ValueKey(galleryProviders.hashCode);
 
   final BlockController blockController = Get.find();
 
-  galleryProviders = galleryProviders?.where((GalleryProvider element) {
-    return !blockController.matchRule(
-          blockType: BlockType.title,
-          text: element.englishTitle,
-        ) &&
-        !blockController.matchRule(
-          blockType: BlockType.title,
-          text: element.japaneseTitle,
-        ) &&
-        !blockController.matchRule(
-          blockType: BlockType.uploader,
-          text: element.uploader,
-        );
-  }).toList();
-
-  // logger.d('next $next');
+  final galleryCache =
+      includeCachedJapaneseTitles ? Get.find<GalleryCacheController>() : null;
 
   return Obx(() {
+    final hasTitleRules = blockController.ruleForTitle.isNotEmpty;
+    final visibleGalleries = galleryProviders?.where((element) {
+      if (blockController.matchRule(
+            blockType: BlockType.title,
+            text: element.englishTitle,
+          ) ||
+          blockController.matchRule(
+            blockType: BlockType.title,
+            text: element.japaneseTitle,
+          ) ||
+          blockController.matchRule(
+            blockType: BlockType.uploader,
+            text: element.uploader,
+          )) {
+        return false;
+      }
+      if (!hasTitleRules || galleryCache == null) return true;
+      final displayTitle = galleryCache.japaneseCardTitle(element);
+      return displayTitle == element.japaneseTitle ||
+          !blockController.matchRule(
+            blockType: BlockType.title,
+            text: displayTitle,
+          );
+    }).toList() ?? [];
+    if (galleryProviders?.isNotEmpty == true &&
+        visibleGalleries.isEmpty &&
+        next != null &&
+        next.isNotEmpty &&
+        lastComplete != null) {
+      return SliverToBoxAdapter(
+        child: _LoadAfterFiltering(
+          key: ValueKey(next),
+          loadNextPage: lastComplete,
+        ),
+      );
+    }
     final mod = listMode?.value != ListModeEnum.global
         ? listMode?.value ?? ehSettingService.listMode.value
         : ehSettingService.listMode.value;
@@ -352,7 +376,7 @@ Widget getGallerySliverList(
     switch (mod) {
       case ListModeEnum.list:
         return EhSliverList(
-          galleryProviders ?? [],
+          visibleGalleries,
           tabTag,
           next: next,
           lastComplete: lastComplete,
@@ -362,7 +386,7 @@ Widget getGallerySliverList(
         );
       case ListModeEnum.waterfall:
         return EhWaterfallFlow(
-          galleryProviders ?? [],
+          visibleGalleries,
           tabTag,
           next: next,
           lastComplete: lastComplete,
@@ -371,7 +395,7 @@ Widget getGallerySliverList(
         );
       case ListModeEnum.waterfallLarge:
         return EhWaterfallFlow(
-          galleryProviders ?? [],
+          visibleGalleries,
           tabTag,
           next: next,
           lastComplete: lastComplete,
@@ -381,7 +405,7 @@ Widget getGallerySliverList(
         );
       case ListModeEnum.simpleList:
         return buildGallerySliverListSimpleView(
-          galleryProviders ?? [],
+          visibleGalleries,
           tabTag,
           next: next,
           lastComplete: lastComplete,
@@ -391,7 +415,7 @@ Widget getGallerySliverList(
         );
       case ListModeEnum.grid:
         return EhGridView(
-          galleryProviders ?? [],
+          visibleGalleries,
           tabTag,
           next: next,
           lastComplete: lastComplete,
@@ -400,7 +424,7 @@ Widget getGallerySliverList(
         );
       case ListModeEnum.debugSimple:
         return buildDebugSimple(
-          galleryProviders ?? [],
+          visibleGalleries,
           tabTag,
           next: next,
           lastComplete: lastComplete,
@@ -413,6 +437,29 @@ Widget getGallerySliverList(
         );
     }
   });
+}
+
+class _LoadAfterFiltering extends StatefulWidget {
+  const _LoadAfterFiltering({required super.key, required this.loadNextPage});
+
+  final VoidCallback loadNextPage;
+
+  @override
+  State<_LoadAfterFiltering> createState() => _LoadAfterFilteringState();
+}
+
+class _LoadAfterFilteringState extends State<_LoadAfterFiltering> {
+  @override
+  void initState() {
+    super.initState();
+    // A fully filtered list has no last item to request the next page.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.loadNextPage();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 class SearchRepository {

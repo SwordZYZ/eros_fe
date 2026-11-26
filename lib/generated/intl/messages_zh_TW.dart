@@ -184,10 +184,13 @@ class MessageLookup extends MessageLookupByLibrary {
     "input_error": MessageLookupByLibrary.simpleMessage("輸入格式有誤"),
     "instantly": MessageLookupByLibrary.simpleMessage("立即"),
     "japanese_title_in_gallery": MessageLookupByLibrary.simpleMessage(
-      "畫廊頁面顯示日文標題",
+      "詳情頁優先顯示日文標題",
+    ),
+    "japanese_title_in_gallery_cards": MessageLookupByLibrary.simpleMessage(
+      "適用於畫廊卡片",
     ),
     "japanese_title_in_gallery_summary": MessageLookupByLibrary.simpleMessage(
-      "僅在畫廊頁面有效",
+      "沒有日文標題時，顯示原標題",
     ),
     "jump_next": MessageLookupByLibrary.simpleMessage("後面"),
     "jump_or_seek": MessageLookupByLibrary.simpleMessage("跳轉/搜尋"),
@@ -341,6 +344,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "show_comment_avatar": MessageLookupByLibrary.simpleMessage("顯示評論大頭貼"),
     "show_comments": MessageLookupByLibrary.simpleMessage("顯示畫廊評論"),
     "show_filter": MessageLookupByLibrary.simpleMessage("顯示篩選"),
+    "show_gallery_subtitle": MessageLookupByLibrary.simpleMessage("顯示詳情頁副標題"),
     "show_gallery_tags": MessageLookupByLibrary.simpleMessage("顯示畫廊標籤"),
     "show_jpn_title": MessageLookupByLibrary.simpleMessage("顯示日文標題"),
     "show_only_uploader_comment": MessageLookupByLibrary.simpleMessage(

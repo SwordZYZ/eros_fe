@@ -1,3 +1,4 @@
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'dart:math';
 
 import 'package:eros_fe/common/service/controller_tag_service.dart';
@@ -58,9 +59,7 @@ class GalleryHeaderSliver extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             // 标题
-                            GalleryTitle(
-                              title: _pageState.mainTitle,
-                            ),
+                            Obx(() => GalleryTitle(title: _pageState.mainTitle)),
                             // 上传用户
                             GalleryUploader(
                                 uploader:
@@ -186,7 +185,7 @@ class GalleryInfoBarSliver extends StatelessWidget {
       onTap: () {
         Get.toNamed(
           EHRoutes.galleryInfo,
-          id: isLayoutLarge ? 2 : null,
+          id: RightPaneNavigator.idFor(context),
         );
       },
       child: Container(
@@ -422,7 +421,7 @@ class GalleryInfoView extends StatelessWidget {
       onTap: () {
         Get.toNamed(
           EHRoutes.galleryInfo,
-          id: isLayoutLarge ? 2 : null,
+          id: RightPaneNavigator.idFor(context),
         );
       },
       child: infoWidget(),

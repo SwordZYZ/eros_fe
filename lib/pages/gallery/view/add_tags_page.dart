@@ -1,5 +1,5 @@
 import 'package:eros_fe/common/service/controller_tag_service.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/const/const.dart';
 import 'package:eros_fe/extension.dart';
@@ -47,7 +47,7 @@ class _AddTagPageState extends State<AddTagPage> {
             onPressed: () {
               Get.back(
                 result: controller.tags,
-                id: isLayoutLarge ? 2 : null,
+                id: RightPaneNavigator.idFor(context),
               );
             },
           ),
@@ -97,7 +97,7 @@ class _AddTagPageState extends State<AddTagPage> {
                 onEditingComplete: () {
                   Get.back(
                     result: controller.tags,
-                    id: isLayoutLarge ? 2 : null,
+                    id: RightPaneNavigator.idFor(context),
                   );
                 },
               ).paddingSymmetric(vertical: 8, horizontal: 10),

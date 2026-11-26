@@ -13,6 +13,8 @@ import 'package:eros_fe/pages/image_view/view/view_page.dart';
 import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/route/first_observer.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 
 import '../pages/image_view/controller/view_controller.dart';
@@ -112,11 +114,28 @@ class NavigatorUtil {
     GalleryProvider? galleryProvider,
     bool replace = false,
     bool forceReplace = false,
+    bool withinGallery = false,
+    Route<dynamic>? sourceRoute,
+    Future<GalleryImage?> Function(String) resolveImagePage = fetchImageInfoByApi,
   }) async {
+    final source = sourceRoute ??
+        (withinGallery
+            ? RightPaneNavigator.pages.lastOrNull ??
+                MainNavigatorObserver().history.lastOrNull
+            : null);
+    final sourceNavigator = source?.navigator;
+    bool sourceIsCurrent() => source == null ||
+        (sourceNavigator != null &&
+            identical(source.navigator, sourceNavigator) &&
+            source.isCurrent);
+    if (!sourceIsCurrent()) return;
+
     final topSecondRoute =
         SecondNavigatorObserver().history.lastOrNull?.settings.name;
     final topMainRoute =
         MainNavigatorObserver().history.lastOrNull?.settings.name;
+    final linkFromRootGallery = withinGallery &&
+        identical(sourceNavigator, Get.key.currentState);
     late final String? gid;
 
     logger.t('topMainRoute $topMainRoute');
@@ -142,9 +161,9 @@ class NavigatorUtil {
         );
       } else if (regGalleryPageUrl.hasMatch(url)) {
         // url为画廊某一页的链接
-        final image = await fetchImageInfoByApi(url.linkRedirect);
+        final image = await resolveImagePage(url.linkRedirect);
 
-        if (image == null) {
+        if (image == null || !sourceIsCurrent()) {
           return;
         }
 
@@ -160,6 +179,8 @@ class NavigatorUtil {
           tag: gid,
           fenix: true,
         );
+      } else {
+        return;
       }
 
       // if (GetPlatform.isAndroid) {
@@ -167,6 +188,16 @@ class NavigatorUtil {
       //   final sdkInt = androidInfo.version.sdkInt;
       //   replace = replace && sdkInt < 31;
       // }
+
+      if (gid == null) return;
+      if (Global.isIPad &&
+          Get.nestedKey(RightPaneNavigator.navigatorId)?.currentState != null &&
+          !linkFromRootGallery &&
+          !forceReplace &&
+          !(replace && topMainRoute == EHRoutes.root)) {
+        await _openIPadGallery(gid, withinGallery: withinGallery);
+        return;
+      }
 
       if (forceReplace || (replace && topMainRoute == EHRoutes.root)) {
         Get.find<ControllerTagService>().pushPageCtrl(gid: gid);
@@ -190,7 +221,7 @@ class NavigatorUtil {
         Get.find<ControllerTagService>().pushPageCtrl(gid: gid);
         await Get.toNamed(
           EHRoutes.galleryPage,
-          id: isLayoutLarge ? 2 : null,
+          id: isLayoutLarge && !linkFromRootGallery ? 2 : null,
           preventDuplicates: false,
         );
         deletePageController();
@@ -200,6 +231,7 @@ class NavigatorUtil {
       // item点击跳转方式
       logger.t('goGalleryPage fromItem tabTag=$tabTag');
       gid = galleryProvider?.gid;
+      if (gid == null) return;
 
       // Get.replace(GalleryRepository(item: galleryProvider, tabTag: tabTag));
       Get.lazyReplace(
@@ -207,6 +239,12 @@ class NavigatorUtil {
         tag: gid,
         fenix: true,
       );
+
+      if (Global.isIPad &&
+          Get.nestedKey(RightPaneNavigator.navigatorId)?.currentState != null) {
+        await _openIPadGallery(gid);
+        return;
+      }
 
       // 不同显示模式下的跳转方式
       if (isLayoutLarge) {
@@ -258,6 +296,35 @@ class NavigatorUtil {
       }
     }
     // deletePageController();
+  }
+
+  static Future<void> _openIPadGallery(
+    String gid, {
+    bool withinGallery = false,
+  }) async {
+    final top = RightPaneNavigator.pages.lastOrNull;
+    if (top?.settings.name == EHRoutes.galleryPage &&
+        top?.settings.arguments == gid) {
+      return;
+    }
+
+    final tags = Get.find<ControllerTagService>();
+    final entry = tags.pushPageCtrl(gid: gid);
+    try {
+      if (withinGallery && RightPaneNavigator.pages.isNotEmpty) {
+        await Get.toNamed(
+          EHRoutes.galleryPage,
+          id: RightPaneNavigator.navigatorId,
+          arguments: gid,
+          preventDuplicates: false,
+        );
+      } else {
+        await RightPaneNavigator.open(EHRoutes.galleryPage, arguments: gid);
+      }
+    } finally {
+      // Cross-flow replacement may remove an older route out of order.
+      tags.popPageCtrl(entry: entry);
+    }
   }
 
   // 转到大图浏览

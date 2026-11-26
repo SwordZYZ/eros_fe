@@ -50,7 +50,7 @@ class GalleryItemSimpleWidget extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 // 标题
-                _buildTitle(),
+                _buildTitle(context),
                 const SizedBox(height: 4),
                 // 上传者
                 Text(
@@ -139,17 +139,17 @@ class GalleryItemSimpleWidget extends StatelessWidget {
   }
 
   /// 构建标题
-  Widget _buildTitle() {
-    return Text(
-      galleryProviderController.title,
-      maxLines: 2,
-      textAlign: TextAlign.left, // 对齐方式
-      overflow: TextOverflow.ellipsis, // 超出部分省略号
-      style: const TextStyle(
-        fontSize: 13.5,
-        // fontWeight: FontWeight.w500,
-      ),
-    );
+  Widget _buildTitle(BuildContext context) {
+    return Obx(() => Text(
+          galleryProviderController.titleFor(context),
+          maxLines: 2,
+          textAlign: TextAlign.left, // 对齐方式
+          overflow: TextOverflow.ellipsis, // 超出部分省略号
+          style: const TextStyle(
+            fontSize: 13.5,
+            // fontWeight: FontWeight.w500,
+          ),
+        ));
   }
 
   /// 构建封面图片

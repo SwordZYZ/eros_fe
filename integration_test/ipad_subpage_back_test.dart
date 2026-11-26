@@ -11,7 +11,7 @@ import 'package:eros_fe/pages/tab/controller/group/custom_sublist_controller.dar
 import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/pages/tab/view/download_page.dart';
 import 'package:eros_fe/pages/tab/view/history_page.dart';
-import 'package:eros_fe/pages/tab/view/home_page_large.dart';
+import 'package:eros_fe/pages/tab/view/resizable_split_view.dart';
 import 'package:eros_fe/pages/tab/view/search_page.dart';
 import 'package:eros_fe/pages/tab/view/setting_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_profile_setting_page.dart';
@@ -135,7 +135,10 @@ void main() {
       await tester.pump();
       expect(WindowControlInsets.of(tester.element(groupBar)).left, 48);
     }
-    expect(find.byType(TabHomeLarge), _split ? findsOneWidget : findsNothing);
+    expect(
+      find.byKey(ResizableSplitView.handleKey),
+      _split ? findsOneWidget : findsNothing,
+    );
     final insets = await _windowLayout.invokeMapMethod<String, double>(
       'windowControlInsets',
     );

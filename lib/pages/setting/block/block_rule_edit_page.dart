@@ -1,5 +1,4 @@
 import 'package:eros_fe/common/controller/block_controller.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/component/setting_base.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
@@ -14,8 +13,8 @@ class BlockRuleEditPage extends GetView<BlockController> {
   Widget build(BuildContext context) {
     final String title = L10n.of(context).edit_block_rule;
 
-    final BlockRule? blockRuleFromArg =
-        Get.arguments is BlockRule ? Get.arguments as BlockRule : null;
+    final arguments = ModalRoute.of(context)?.settings.arguments;
+    final blockRuleFromArg = arguments is BlockRule ? arguments : null;
 
     BlockRule blockRule = blockRuleFromArg ??
         BlockRule(
@@ -40,10 +39,7 @@ class BlockRuleEditPage extends GetView<BlockController> {
               : () async {
                   FocusScope.of(context).requestFocus(FocusNode());
                   logger.d('blockRule ${blockRule.toJson()}');
-                  Get.back<BlockRule>(
-                    id: isLayoutLarge ? 2 : null,
-                    result: blockRule,
-                  );
+                  Navigator.of(context).pop(blockRule);
                 },
           child: const Icon(
             CupertinoIcons.check_mark_circled,

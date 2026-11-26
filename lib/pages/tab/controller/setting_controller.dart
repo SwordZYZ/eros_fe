@@ -1,4 +1,4 @@
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/item/setting_item.dart';
 import 'package:flutter/cupertino.dart';
@@ -35,17 +35,7 @@ class SettingViewController extends GetxController {
       trailing: const CupertinoListTileChevron(),
       onTap: () {
         final route = _routes[index];
-        if (isLayoutLarge) {
-          final topRoute =
-              SecondNavigatorObserver().history.lastOrNull?.settings.name;
-          if (topRoute?.startsWith('/setting') ?? false) {
-            Get.offNamed(route, id: 2);
-          } else {
-            Get.toNamed(route, id: 2);
-          }
-        } else {
-          Get.toNamed(route);
-        }
+        RightPaneNavigator.open(route);
       },
     );
   }

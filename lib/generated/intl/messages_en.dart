@@ -238,10 +238,13 @@ class MessageLookup extends MessageLookupByLibrary {
     "input_error": MessageLookupByLibrary.simpleMessage("Input error"),
     "instantly": MessageLookupByLibrary.simpleMessage("Instantly"),
     "japanese_title_in_gallery": MessageLookupByLibrary.simpleMessage(
-      "Japanese Title in Gallery",
+      "Prefer Japanese titles in details",
+    ),
+    "japanese_title_in_gallery_cards": MessageLookupByLibrary.simpleMessage(
+      "Apply to gallery cards",
     ),
     "japanese_title_in_gallery_summary": MessageLookupByLibrary.simpleMessage(
-      "Only effective in gallery page",
+      "Use the original title when no Japanese title is available.",
     ),
     "jump_next": MessageLookupByLibrary.simpleMessage("Next"),
     "jump_or_seek": MessageLookupByLibrary.simpleMessage("Jump or Seek"),
@@ -463,6 +466,9 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "show_comments": MessageLookupByLibrary.simpleMessage("Show Comments"),
     "show_filter": MessageLookupByLibrary.simpleMessage("Show filter"),
+    "show_gallery_subtitle": MessageLookupByLibrary.simpleMessage(
+      "Show detail subtitle",
+    ),
     "show_gallery_tags": MessageLookupByLibrary.simpleMessage(
       "Show Gallery Tags",
     ),

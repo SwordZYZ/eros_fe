@@ -66,6 +66,10 @@ class GalleryProvider {
   final int? imgHeight;
   final int? imgWidth;
   final String? japaneseTitle;
+  String? get japaneseTitleForDisplay {
+    final title = japaneseTitle?.trim();
+    return title == null || title.isEmpty || title == 'null' ? null : title;
+  }
   final String? englishTitle;
   final String? category;
   final String? uploader;

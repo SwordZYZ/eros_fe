@@ -1,5 +1,5 @@
 import 'package:eros_fe/common/controller/webdav_controller.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
@@ -41,7 +41,7 @@ class WebDavSetting extends GetView<WebdavController> {
                 onPressed: () async {
                   final result = await Get.toNamed(
                     EHRoutes.loginWebDAV,
-                    id: isLayoutLarge ? 2 : null,
+                    id: RightPaneNavigator.idFor(context),
                   );
                   if (result != null && result is bool && result) {
                     Get.back();

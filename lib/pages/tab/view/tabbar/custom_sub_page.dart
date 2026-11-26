@@ -1,4 +1,5 @@
 import 'package:eros_fe/index.dart';
+import 'package:eros_fe/pages/item/controller/galleryitem_controller.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_sublist_controller.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_tabbar_controller.dart';
 import 'package:flutter/cupertino.dart';
@@ -69,7 +70,7 @@ class _SubListViewState<T extends CustomSubListController>
         SliverSafeArea(
           top: false,
           bottom: false,
-          sliver: _buildListView(),
+          sliver: GalleryCardTitleScope(child: _buildListView()),
         ),
         Obx(() {
           return SliverSafeArea(
@@ -136,6 +137,7 @@ class _SubListViewState<T extends CustomSubListController>
             listMode: subController.listModeObs,
             // centerKey: subController.galleryGroupKey,
             keepPosition: subController.keepPosition,
+            includeCachedJapaneseTitles: true,
           );
         }
 

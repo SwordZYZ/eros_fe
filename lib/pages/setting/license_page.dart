@@ -7,7 +7,7 @@ import 'package:flutter_custom_license_page/flutter_custom_license_page.dart';
 import 'package:get/get.dart';
 import 'package:sliver_tools/sliver_tools.dart';
 
-import '../../common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 
 class LicensePage extends StatelessWidget {
   const LicensePage({super.key});
@@ -67,7 +67,7 @@ class LicensePage extends StatelessWidget {
                     currentPackage: licenseData.packages[index],
                     packageLicenses: packageLicenses,
                   ),
-                  id: isLayoutLarge ? 2 : null,
+                  id: RightPaneNavigator.idFor(context),
                 );
               },
             );

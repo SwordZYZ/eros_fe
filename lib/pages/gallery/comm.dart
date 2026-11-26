@@ -12,7 +12,8 @@ import 'controller/taginfo_controller.dart';
 import 'controller/torrent_controller.dart';
 
 void initPageController({String? tag}) {
-  Get.lazyPut(() => CommentController(), tag: tag ?? pageCtrlTag);
+  final galleryTag = tag ?? pageCtrlTag;
+  Get.lazyPut(() => CommentController(galleryTag: galleryTag), tag: galleryTag);
 
   Get.lazyPut(() => RateController(), tag: tag ?? pageCtrlTag);
 

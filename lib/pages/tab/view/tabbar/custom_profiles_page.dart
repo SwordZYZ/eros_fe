@@ -183,6 +183,8 @@ class CustomProfilesPage extends GetView<CustomTabbarController> {
               sliver: SliverCupertinoListSection.listInsetGrouped(children: [
                 Obx(() {
                   return Column(
+                    // Follow the pane width immediately when the window resizes.
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       AnimatedCrossFade(
                         secondChild: normalView,

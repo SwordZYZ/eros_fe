@@ -9,14 +9,21 @@ class ResizableSplitView extends StatefulWidget {
     required this.onProportionChanged,
     required this.left,
     required this.right,
+    this.split = true,
+    this.showRight = false,
   });
 
   static const handleKey = ValueKey('split-view-handle');
+
+  static bool isSplitOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_SplitMode>()?.split ?? true;
 
   final double proportion;
   final ValueChanged<double> onProportionChanged;
   final Widget left;
   final Widget right;
+  final bool split;
+  final bool showRight;
 
   @override
   State<ResizableSplitView> createState() => _ResizableSplitViewState();
@@ -39,88 +46,133 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
         final proportion = widget.proportion.isNaN
             ? 0.0
             : widget.proportion.clamp(0.0, 1.0);
-        final leftWidth = travel > 0
+        final splitLeftWidth = travel > 0
             ? _minPaneWidth + travel * proportion
             : width / 2;
+        final compactEditor = !widget.split && widget.showRight;
+        final leftWidth = widget.split ? splitLeftWidth : width;
+        final rightOffset = widget.split ? splitLeftWidth + _dividerWidth : 0.0;
+        final rightVisible = widget.split || widget.showRight;
 
-        return Row(
-          textDirection: TextDirection.ltr,
-          children: [
-            SizedBox(
-              width: leftWidth,
-              child: WindowControlInsetsRegion(
-                leftOffset: 0,
-                rightOffset: width - leftWidth,
-                child: ClipRect(child: widget.left),
-              ),
-            ),
-            Expanded(
-              child: Stack(
-                alignment: Alignment.centerLeft,
-                children: [
-                  Row(
-                    textDirection: TextDirection.ltr,
-                    children: [
-                      Container(
-                        width: _dividerWidth,
-                        color: CupertinoDynamicColor.resolve(
-                          CupertinoColors.systemGrey4,
-                          context,
-                        ),
+        return _SplitMode(
+          split: widget.split,
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: leftWidth,
+                child: WindowControlInsetsRegion(
+                  leftOffset: 0,
+                  rightOffset: width - leftWidth,
+                  child: ExcludeSemantics(
+                    excluding: compactEditor,
+                    child: ExcludeFocus(
+                      excluding: compactEditor,
+                      child: IgnorePointer(
+                        ignoring: compactEditor,
+                        child: ClipRect(child: widget.left),
                       ),
-                      Expanded(
-                        child: WindowControlInsetsRegion(
-                          leftOffset: leftWidth + _dividerWidth,
-                          rightOffset: 0,
-                          child: ClipRect(child: widget.right),
-                        ),
-                      ),
-                    ],
-                  ),
-                  GestureDetector(
-                    key: ResizableSplitView.handleKey,
-                    behavior: HitTestBehavior.opaque,
-                    dragStartBehavior: DragStartBehavior.down,
-                    onHorizontalDragDown: (_) => _setPressed(true),
-                    onHorizontalDragStart: (_) => _dragProportion = proportion,
-                    onHorizontalDragEnd: (_) => _setPressed(false),
-                    onHorizontalDragCancel: () => _setPressed(false),
-                    onHorizontalDragUpdate: (details) {
-                      if (travel <= 0) {
-                        return;
-                      }
-                      // Several pointer updates can arrive before the next layout.
-                      _dragProportion =
-                          (_dragProportion + details.delta.dx / travel).clamp(
-                            0.0,
-                            1.0,
-                          );
-                      widget.onProportionChanged(_dragProportion);
-                    },
-                    child: AnimatedContainer(
-                      decoration: BoxDecoration(
-                        color: CupertinoDynamicColor.resolve(
-                          CupertinoColors.systemGrey,
-                          context,
-                        ).withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(_pressed ? 5 : 1.5),
-                      ),
-                      margin: EdgeInsets.only(
-                        left: _pressed ? 5 : 2,
-                        right: _pressed ? 5 : 20,
-                      ),
-                      height: _pressed ? 80 : 55,
-                      width: _pressed ? 10 : 3,
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.ease,
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
-          ],
+              Positioned(
+                left: rightOffset,
+                right: 0,
+                top: 0,
+                bottom: 0,
+                child: WindowControlInsetsRegion(
+                  leftOffset: rightOffset,
+                  rightOffset: 0,
+                  child: Offstage(
+                    offstage: !rightVisible,
+                    child: TickerMode(
+                      enabled: rightVisible,
+                      child: ExcludeFocus(
+                        excluding: !rightVisible,
+                        child: ClipRect(child: widget.right),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.split)
+                Positioned(
+                  left: leftWidth,
+                  top: 0,
+                  bottom: 0,
+                  width: _dividerWidth,
+                  child: ColoredBox(
+                    color: CupertinoDynamicColor.resolve(
+                      CupertinoColors.systemGrey4,
+                      context,
+                    ),
+                  ),
+                ),
+              if (widget.split)
+                Positioned(
+                  left: leftWidth,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: GestureDetector(
+                      key: ResizableSplitView.handleKey,
+                      behavior: HitTestBehavior.opaque,
+                      dragStartBehavior: DragStartBehavior.down,
+                      onHorizontalDragDown: (_) => _setPressed(true),
+                      onHorizontalDragStart: (_) =>
+                          _dragProportion = proportion,
+                      onHorizontalDragEnd: (_) => _setPressed(false),
+                      onHorizontalDragCancel: () => _setPressed(false),
+                      onHorizontalDragUpdate: (details) {
+                        if (travel <= 0) {
+                          return;
+                        }
+                        // Several pointer updates can arrive before the next layout.
+                        _dragProportion =
+                            (_dragProportion + details.delta.dx / travel).clamp(
+                              0.0,
+                              1.0,
+                            );
+                        widget.onProportionChanged(_dragProportion);
+                      },
+                      child: AnimatedContainer(
+                        decoration: BoxDecoration(
+                          color: CupertinoDynamicColor.resolve(
+                            CupertinoColors.systemGrey,
+                            context,
+                          ).withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(
+                            _pressed ? 5 : 1.5,
+                          ),
+                        ),
+                        margin: EdgeInsets.only(
+                          left: _pressed ? 5 : 2,
+                          right: _pressed ? 5 : 20,
+                        ),
+                        height: _pressed ? 80 : 55,
+                        width: _pressed ? 10 : 3,
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.ease,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         );
       },
     );
   }
+}
+
+class _SplitMode extends InheritedWidget {
+  const _SplitMode({required this.split, required super.child});
+
+  final bool split;
+
+  @override
+  bool updateShouldNotify(_SplitMode oldWidget) => oldWidget.split != split;
 }

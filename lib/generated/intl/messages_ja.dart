@@ -198,10 +198,13 @@ class MessageLookup extends MessageLookupByLibrary {
     "input_error": MessageLookupByLibrary.simpleMessage("入力エラー"),
     "instantly": MessageLookupByLibrary.simpleMessage("即刻"),
     "japanese_title_in_gallery": MessageLookupByLibrary.simpleMessage(
-      "日本語のタイトル",
+      "詳細ページで日本語タイトルを優先",
+    ),
+    "japanese_title_in_gallery_cards": MessageLookupByLibrary.simpleMessage(
+      "ギャラリーカードにも適用",
     ),
     "japanese_title_in_gallery_summary": MessageLookupByLibrary.simpleMessage(
-      "ギャラリーページのみ",
+      "日本語タイトルがない場合は元のタイトルを表示します。",
     ),
     "jump_next": MessageLookupByLibrary.simpleMessage("次"),
     "jump_or_seek": MessageLookupByLibrary.simpleMessage("日付に飛び込む"),
@@ -373,6 +376,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "show_comment_avatar": MessageLookupByLibrary.simpleMessage("アバターを表示"),
     "show_comments": MessageLookupByLibrary.simpleMessage("コメント"),
     "show_filter": MessageLookupByLibrary.simpleMessage("フィルターを表示"),
+    "show_gallery_subtitle": MessageLookupByLibrary.simpleMessage(
+      "詳細ページの副タイトルを表示",
+    ),
     "show_gallery_tags": MessageLookupByLibrary.simpleMessage("ダグ"),
     "show_jpn_title": MessageLookupByLibrary.simpleMessage("日本語タイトルを表示"),
     "show_only_uploader_comment": MessageLookupByLibrary.simpleMessage(

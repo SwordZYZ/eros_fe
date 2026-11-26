@@ -1,5 +1,4 @@
 import 'package:eros_fe/common/controller/avatar_controller.dart';
-import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/const/theme_colors.dart';
@@ -24,12 +23,13 @@ class CommentItem extends StatelessWidget {
   const CommentItem({
     Key? key,
     required this.galleryComment,
+    required this.controller,
     this.simple = false,
   }) : super(key: key);
   final GalleryComment galleryComment;
   final bool simple;
 
-  CommentController get controller => Get.find(tag: pageCtrlTag);
+  final CommentController controller;
 
   @override
   Widget build(BuildContext context) {
@@ -46,8 +46,7 @@ class CommentItem extends StatelessWidget {
     Widget commentItem;
 
     commentItem = GetBuilder<CommentController>(
-      init: CommentController(),
-      tag: pageCtrlTag,
+      tag: controller.galleryTag,
       id: galleryComment.id ?? 'None',
       builder: (_commentController) {
         return Container(
@@ -117,16 +116,18 @@ class CommentItem extends StatelessWidget {
         ? translateElement ?? element
         : element;
 
+    final sourceRoute = ModalRoute.of(context);
     return Text.rich(
       TextSpan(
         style: _commentTextStyle,
-        children: showElement.nodes.map((e) => buildCommentTile(e)).toList(),
+        children: showElement.nodes.map((e) => buildCommentTile(e, sourceRoute))
+            .toList(),
       ),
       maxLines: maxLines,
     );
   }
 
-  InlineSpan buildCommentTile(dom.Node node) {
+  InlineSpan buildCommentTile(dom.Node node, Route<dynamic>? sourceRoute) {
     if (node is dom.Text) {
       return TextSpan(text: node.text);
     }
@@ -146,28 +147,32 @@ class CommentItem extends StatelessWidget {
     if (node.localName == 'span') {
       return TextSpan(
         style: _parseTextStyle(node),
-        children: node.nodes.map((e) => buildCommentTile(e)).toList(),
+        children: node.nodes.map((e) => buildCommentTile(e, sourceRoute))
+            .toList(),
       );
     }
 
     if (node.localName == 'strong') {
       return TextSpan(
         style: const TextStyle(fontWeight: FontWeight.bold),
-        children: node.nodes.map((e) => buildCommentTile(e)).toList(),
+        children: node.nodes.map((e) => buildCommentTile(e, sourceRoute))
+            .toList(),
       );
     }
 
     if (node.localName == 'em') {
       return TextSpan(
         style: const TextStyle(fontStyle: FontStyle.italic),
-        children: node.nodes.map((e) => buildCommentTile(e)).toList(),
+        children: node.nodes.map((e) => buildCommentTile(e, sourceRoute))
+            .toList(),
       );
     }
 
     if (node.localName == 'del') {
       return TextSpan(
         style: const TextStyle(decoration: TextDecoration.lineThrough),
-        children: node.nodes.map((e) => buildCommentTile(e)).toList(),
+        children: node.nodes.map((e) => buildCommentTile(e, sourceRoute))
+            .toList(),
       );
     }
 
@@ -193,9 +198,10 @@ class CommentItem extends StatelessWidget {
         style: const TextStyle(color: CupertinoColors.activeBlue),
         recognizer: TapGestureRecognizer()
           ..onTap = () {
-            onOpenUrl(url: node.attributes['href'] ?? '');
+            onOpenUrl(url: node.attributes['href'], sourceRoute: sourceRoute);
           },
-        children: node.children.map((e) => buildCommentTile(e)).toList(),
+        children: node.children.map((e) => buildCommentTile(e, sourceRoute))
+            .toList(),
       );
     }
 
@@ -238,7 +244,7 @@ class CommentItem extends StatelessWidget {
   }) {
     return ExpandableLinkify(
       text: showTranslate ? galleryComment.translatedText : galleryComment.text,
-      onOpen: (link) => onOpenUrl(url: link),
+      onOpen: (link) => onOpenUrl(url: link, sourceRoute: ModalRoute.of(context)),
       options: const LinkifyOptions(humanize: false),
       maxLines: kMaxline,
       softWrap: true,

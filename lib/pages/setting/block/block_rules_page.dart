@@ -1,5 +1,5 @@
 import 'package:eros_fe/common/controller/block_controller.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
@@ -39,7 +39,7 @@ class BlockRulesPage extends GetView<BlockController> {
           onPressed: () async {
             final result = await Get.toNamed<dynamic>(
               EHRoutes.blockRuleEdit,
-              id: isLayoutLarge ? 2 : null,
+              id: RightPaneNavigator.idFor(context),
             );
             if (result != null && result is BlockRule) {
               controller.addBlockRule(result);
@@ -88,7 +88,7 @@ class BlockRulesPage extends GetView<BlockController> {
                               final result = await Get.toNamed<dynamic>(
                                 EHRoutes.blockRuleEdit,
                                 arguments: _blockRule,
-                                id: isLayoutLarge ? 2 : null,
+                                id: RightPaneNavigator.idFor(context),
                               );
                               if (result != null && result is BlockRule) {
                                 controller.updateBlockRule(

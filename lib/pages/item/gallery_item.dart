@@ -387,7 +387,7 @@ class _Title extends StatelessWidget {
     final maxLine = 5 - galleryItemController.tagLine;
 
     return Obx(() => Text(
-          galleryItemController.title,
+          galleryItemController.titleFor(context),
           maxLines: _ehSettingService.fixedHeightOfListItems ? maxLine : 4,
           textAlign: TextAlign.left, // 对齐方式
           overflow: TextOverflow.ellipsis, // 超出部分省略号

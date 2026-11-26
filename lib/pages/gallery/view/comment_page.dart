@@ -33,16 +33,12 @@ class CommentPage extends StatefulWidget {
 
 class _CommentPageState extends State<CommentPage>
     with AutomaticKeepAliveClientMixin {
-  late CommentController controller;
+  late final CommentController controller = Get.find(
+    tag: ModalRoute.of(context)?.settings.arguments as String? ?? pageCtrlTag,
+  );
 
   EhSettingService get _ehSettingService => Get.find();
   BlockController get _blockController => Get.find();
-
-  @override
-  void initState() {
-    super.initState();
-    controller = Get.put(CommentController(), tag: pageCtrlTag);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -159,6 +155,7 @@ class _CommentPageState extends State<CommentPage>
     if (!hideComment) {
       return CommentItem(
         galleryComment: comment,
+        controller: controller,
       ).autoCompressKeyboard(context);
     } else {
       return const SizedBox();

@@ -304,13 +304,15 @@ class AppPages {
     )
   ];
 
-  static RouteFactory get onGenerateRoute => (settings) {
+  static RouteFactory onGenerateRoute({CustomTransition? rightPaneTransition}) =>
+      (settings) {
         switch (settings.name) {
           case EHRoutes.about:
             return GetPageRoute(
               settings: settings,
               page: () => const AboutPage(),
               transition: Transition.fadeIn,
+              customTransition: rightPaneTransition,
               showCupertinoParallax: false,
             );
 
@@ -319,6 +321,7 @@ class AppPages {
               settings: settings,
               page: () => const EhSettingPage(),
               transition: Transition.fadeIn,
+              customTransition: rightPaneTransition,
               showCupertinoParallax: false,
             );
           case EHRoutes.layoutSetting:
@@ -326,6 +329,7 @@ class AppPages {
               settings: settings,
               page: () => const LayoutSettingPage(),
               transition: Transition.fadeIn,
+              customTransition: rightPaneTransition,
               showCupertinoParallax: false,
             );
           case EHRoutes.itemWidthSetting:
@@ -338,6 +342,7 @@ class AppPages {
               settings: settings,
               page: () => const ReadSettingPage(),
               transition: Transition.fadeIn,
+              customTransition: rightPaneTransition,
               showCupertinoParallax: false,
             );
           case EHRoutes.downloadSetting:
@@ -345,6 +350,7 @@ class AppPages {
               settings: settings,
               page: () => const DownloadSettingPage(),
               transition: Transition.fadeIn,
+              customTransition: rightPaneTransition,
               showCupertinoParallax: false,
             );
           case EHRoutes.searchSetting:
@@ -352,6 +358,7 @@ class AppPages {
               settings: settings,
               page: () => const SearchSettingPage(),
               transition: Transition.fadeIn,
+              customTransition: rightPaneTransition,
               showCupertinoParallax: false,
             );
           case EHRoutes.quickSearch:
@@ -366,6 +373,7 @@ class AppPages {
               binding:
                   BindingsBuilder(() => Get.lazyPut(() => CacheController())),
               transition: Transition.fadeIn,
+              customTransition: rightPaneTransition,
               showCupertinoParallax: false,
             );
           case EHRoutes.customHosts:
@@ -423,14 +431,15 @@ class AppPages {
               settings: settings,
               page: () => const SecuritySettingPage(),
               transition: Transition.fadeIn,
+              customTransition: rightPaneTransition,
               showCupertinoParallax: false,
             );
           case EHRoutes.galleryPage:
             return GetPageRoute(
               settings: settings,
-              // page: () => const GallerySliverPage(),
-              page: () => const GalleryPage(),
+              page: () => GalleryPage(gid: settings.arguments as String?),
               transition: Transition.fadeIn,
+              customTransition: rightPaneTransition,
               showCupertinoParallax: false,
               // fullscreenDialog: true,
             );
@@ -515,8 +524,12 @@ class AppPages {
           case EHRoutes.customProfileSetting:
             return GetPageRoute(
               settings: settings,
-              page: () => const CustomProfileSettingPage(),
+              page: () => CustomProfileSettingPage(
+                profile: settings.arguments as CustomProfile?,
+              ),
               transition: Transition.fadeIn,
+              customTransition: rightPaneTransition,
+              showCupertinoParallax: rightPaneTransition == null,
             );
           case EHRoutes.license:
             return GetPageRoute(

@@ -420,17 +420,17 @@ String renderSize(int inValue) {
   return '$size ${unitArr[index]}';
 }
 
-Future<void> onOpenUrl({String? url}) async {
+Future<void> onOpenUrl({String? url, Route<dynamic>? sourceRoute}) async {
   vibrateUtil.light();
 
   final String? _openUrl = Uri.encodeFull(url ?? '');
 
-  if (!await _launchEhUrl(url)) {
+  if (!await _launchEhUrl(url, sourceRoute: sourceRoute)) {
     throw 'Could not launch $_openUrl';
   }
 }
 
-Future<bool> _launchEhUrl(String? url) async {
+Future<bool> _launchEhUrl(String? url, {Route<dynamic>? sourceRoute}) async {
   final String? _openUrl = Uri.encodeFull(url ?? '');
   final RegExp regExp = RegExp(
       r'https?://e[-x]hentai.org/(g/[0-9]+/[0-9a-z]+|s/[0-9a-z]+/\d+-\d+)/?');
@@ -439,6 +439,8 @@ Future<bool> _launchEhUrl(String? url) async {
     logger.t('in $_realUrl');
     NavigatorUtil.goGalleryPage(
       url: _realUrl,
+      withinGallery: sourceRoute != null,
+      sourceRoute: sourceRoute,
     );
     return true;
   } else {

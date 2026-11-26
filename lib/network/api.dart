@@ -109,24 +109,7 @@ class Api {
       gidlist.add([galleryProvider.gid!, galleryProvider.token!]);
     }
 
-    // 25个一组分割
-    List group = EHUtils.splitList(gidlist, 25);
-
-    final resultList = <dynamic>[];
-
-    // 查询 合并结果
-    for (int i = 0; i < group.length; i++) {
-      Map reqMap = {'gidlist': group[i], 'method': 'gdata'};
-      final String reqJsonStr = jsonEncode(reqMap);
-      logger.d('reqJsonStr $reqJsonStr');
-      final result = await postEhApi(reqJsonStr);
-
-      logger.d('result $result');
-
-      final jsonObj = jsonDecode(result.toString());
-      final tempList = jsonObj['gmetadata'] as List<dynamic>;
-      resultList.addAll(tempList);
-    }
+    final resultList = await _getGalleryMetadata(gidlist);
 
     final HtmlUnescape unescape = HtmlUnescape();
 
@@ -135,7 +118,9 @@ class Api {
       final englishTitle = unescape.convert('${resultList[i]['title']}');
 
       // 日语标题
-      final japaneseTitle = unescape.convert('${resultList[i]['title_jpn']}');
+      final rawJapaneseTitle = resultList[i]['title_jpn'];
+      final japaneseTitle =
+          rawJapaneseTitle is String ? unescape.convert(rawJapaneseTitle) : null;
 
       // 详细评分
       final ratingStr = resultList[i]['rating'] as String?;
@@ -194,6 +179,30 @@ class Api {
     }
 
     return galleryProviders;
+  }
+
+  static Future<List<dynamic>> _getGalleryMetadata(List<List<String>> gidList) async {
+    final results = <dynamic>[];
+    for (final batch in EHUtils.splitList(gidList, 25)) {
+      final request = jsonEncode({'gidlist': batch, 'method': 'gdata'});
+      final response = jsonDecode(await postEhApi(request));
+      results.addAll(response['gmetadata'] as List<dynamic>);
+    }
+    return results;
+  }
+
+  static Future<Map<String, String>> getJapaneseGalleryTitles(List<List<String>> gidList) async {
+    final unescape = HtmlUnescape();
+    final titles = <String, String>{};
+    for (final item in await _getGalleryMetadata(gidList)) {
+      if (item is! Map || item['gid'] == null || item.containsKey('error')) {
+        continue;
+      }
+      final rawTitle = item['title_jpn'];
+      titles['${item['gid']}'] =
+          rawTitle is String ? unescape.convert(rawTitle).trim() : '';
+    }
+    return titles;
   }
 
   /// 画廊评分

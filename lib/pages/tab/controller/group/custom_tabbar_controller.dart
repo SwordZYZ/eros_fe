@@ -1,7 +1,10 @@
+import 'package:eros_fe/route/right_pane_navigator.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:collection/collection.dart';
+import 'package:eros_fe/common/controller/gallerycache_controller.dart';
 import 'package:eros_fe/common/controller/webdav_controller.dart';
 import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
@@ -64,6 +67,17 @@ class CustomTabbarController extends DefaultTabViewController {
   final LinkScrollBarController linkScrollBarController =
       LinkScrollBarController();
 
+  Worker? _cardTitlePreferenceWorker;
+  Worker? _cardTitleGroupWorker;
+
+  void refreshJapaneseCardTitles() {
+    if (!ehSettingService.prefersJapaneseGalleryCards) return;
+    final rows = _currSubController?.state;
+    if (rows != null) {
+      unawaited(Get.find<GalleryCacheController>().cacheJapaneseCardTitles(rows));
+    }
+  }
+
   @override
   void onInit() {
     super.onInit();
@@ -121,11 +135,16 @@ class CustomTabbarController extends DefaultTabViewController {
           tag: profile.uuid);
     }
 
+    _cardTitleGroupWorker = ever(_currProfileUuid, (_) => refreshJapaneseCardTitles());
+    _cardTitlePreferenceWorker =
+        ehSettingService.watchGalleryCardTitlePreference(refreshJapaneseCardTitles);
     syncProfiles();
   }
 
   @override
   void onClose() {
+    _cardTitlePreferenceWorker?.dispose();
+    _cardTitleGroupWorker?.dispose();
     super.onClose();
     pageController.dispose();
     linkScrollBarController.dispose();
@@ -165,42 +184,24 @@ class CustomTabbarController extends DefaultTabViewController {
   Future<void> pressedBar() async {
     await Get.toNamed(
       EHRoutes.customProfiles,
-      id: isLayoutLarge ? 1 : null,
+      id: (isLayoutLarge || Global.isIPad) ? 1 : null,
     );
   }
 
   // 编辑分组（新增或者修改现有）
   Future<void> toEditPage({String? uuid}) async {
-    final topRoute =
-        SecondNavigatorObserver().history.lastOrNull?.settings.name;
-    logger.d('topRoute $topRoute');
-
-    // 依赖注入
-    Get.replace<CustomProfile>(
-        profileMap[uuid] ?? CustomProfile(name: '', uuid: generateUuidv4()));
-
-    // arguments 方式不能跨栈传递，改回依赖注入
-
-    late final dynamic _result;
-
-    if (isLayoutLarge && topRoute == EHRoutes.customProfileSetting) {
-      _result = await Get.offNamed(
-        EHRoutes.customProfileSetting,
-        id: isLayoutLarge ? 2 : null,
-        preventDuplicates: false,
-        // arguments: profileMap[uuid],
-      );
-    } else {
-      _result = await Get.toNamed(
-        EHRoutes.customProfileSetting,
-        id: isLayoutLarge ? 2 : null,
-        preventDuplicates: false,
-        // arguments: profileMap[uuid],
-      );
+    final profile =
+        profileMap[uuid] ?? CustomProfile(name: '', uuid: generateUuidv4());
+    if (RightPaneNavigator.id == null) {
+      Get.replace<CustomProfile>(profile);
     }
 
-    if (_result != null && _result is CustomProfile) {
-      addProfile(_result);
+    final result = await RightPaneNavigator.open(
+      EHRoutes.customProfileSetting,
+      arguments: profile,
+    );
+    if (result is CustomProfile) {
+      addProfile(result);
       syncProfiles();
     }
   }

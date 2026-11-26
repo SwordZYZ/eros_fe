@@ -1078,6 +1078,7 @@ class CupertinoTextInputListTile extends StatefulWidget {
     this.trailing,
     this.textAlign = TextAlign.right,
     this.textFieldPadding = const EdgeInsets.all(6.0),
+    this.scrollPadding = const EdgeInsets.all(20.0),
     this.textController,
     this.obscureText,
     this.keyboardType,
@@ -1092,6 +1093,7 @@ class CupertinoTextInputListTile extends StatefulWidget {
   final Widget? trailing;
   final TextAlign textAlign;
   final EdgeInsetsGeometry textFieldPadding;
+  final EdgeInsets scrollPadding;
   final TextEditingController? textController;
   final bool? obscureText;
   final TextInputType? keyboardType;
@@ -1126,6 +1128,7 @@ class _CupertinoTextInputListTileState
         child: CupertinoTextField(
           decoration: null,
           padding: widget.textFieldPadding,
+          scrollPadding: widget.scrollPadding,
           controller: textController,
           obscureText: widget.obscureText ?? false,
           keyboardType: widget.keyboardType,

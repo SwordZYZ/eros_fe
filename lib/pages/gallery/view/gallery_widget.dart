@@ -1,9 +1,10 @@
+import 'package:eros_fe/pages/gallery/controller/comment_controller.dart';
 import 'package:collection/collection.dart';
 import 'package:eros_fe/common/controller/block_controller.dart';
 import 'package:eros_fe/common/controller/tag_trans_controller.dart';
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/const/theme_colors.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_page_controller.dart';
@@ -346,10 +347,12 @@ class TopCommentEx extends StatelessWidget {
     this.comments,
     this.max = 2,
     required this.uploader,
+    required this.galleryTag,
   }) : super(key: key);
   final List<GalleryComment>? comments;
   final int max;
   final String? uploader;
+  final String galleryTag;
 
   EhSettingService get _ehSettingService => Get.find();
   BlockController get _blockController => Get.find();
@@ -399,6 +402,7 @@ class TopCommentEx extends StatelessWidget {
       return commentsToShow
           .map((GalleryComment comment) => CommentItem(
                 galleryComment: comment,
+                controller: Get.find<CommentController>(tag: galleryTag),
                 simple: true,
               ))
           .toList();
@@ -456,7 +460,7 @@ class MorePreviewButton extends StatelessWidget {
       onPressed: () {
         Get.toNamed(
           EHRoutes.galleryAllThumbnails,
-          id: isLayoutLarge ? 2 : null,
+          id: RightPaneNavigator.idFor(context),
         );
       },
     );

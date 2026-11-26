@@ -11,6 +11,7 @@ String get pageCtrlTag => Get.find<ControllerTagService>().currGid;
 
 class ControllerTagService extends GetxService {
   final pageGids = <String>[];
+  final _galleryEntries = <Object>[];
   String get currGid => pageGids.isNotEmpty ? pageGids.last : '';
 
   /// [pageCtrlDepth] 画廊页面的路由深度
@@ -20,19 +21,23 @@ class ControllerTagService extends GetxService {
   int pageCtrlDepth = 0;
 
   // 路由入栈时 深度+1
-  void pushPageCtrl({String? gid}) {
+  Object pushPageCtrl({String? gid}) {
+    final entry = Object();
     pageCtrlDepth++;
-    if (gid != null) {
-      pageGids.add(gid);
-    }
-    // logger.t('pushPageCtrl to $pageCtrlDepth');
+    _galleryEntries.add(entry);
+    pageGids.add(gid ?? '');
+    return entry;
   }
 
   // 出栈 深度-1 放在onClose事件中
-  void popPageCtrl() {
+  void popPageCtrl({Object? entry}) {
+    final index = entry == null
+        ? _galleryEntries.length - 1
+        : _galleryEntries.indexOf(entry);
+    if (index < 0) return;
+    _galleryEntries.removeAt(index);
+    pageGids.removeAt(index);
     pageCtrlDepth--;
-    pageGids.removeLast();
-    // logger.t('popPageCtrl to $pageCtrlDepth');
   }
 
   final searchTextList = <String>[];

@@ -1,5 +1,7 @@
 {
   "jpnTitleInGalleryPage?": false,
+  "jpnTitleInGalleryCards?": false,
+  "showGallerySubtitle?": false,
   "tagTranslat?": false,
   "tagTranslatVer?": "123",
   "favoritesOrder": "fs_f",

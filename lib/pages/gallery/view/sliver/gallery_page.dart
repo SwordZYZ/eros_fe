@@ -1,6 +1,6 @@
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/pages/gallery/comm.dart';
@@ -23,7 +23,9 @@ import 'header_sliver.dart';
 import 'slivers.dart';
 
 class GalleryPage extends StatefulWidget {
-  const GalleryPage({super.key});
+  const GalleryPage({super.key, this.gid});
+
+  final String? gid;
 
   @override
   State<GalleryPage> createState() => _GalleryPageState();
@@ -31,7 +33,7 @@ class GalleryPage extends StatefulWidget {
 
 class _GalleryPageState extends State<GalleryPage> {
   late final GalleryPageController _controller;
-  final _tag = pageCtrlTag;
+  late final _tag = widget.gid ?? pageCtrlTag;
 
   GalleryPageState get pageState => _controller.gState;
 
@@ -40,7 +42,7 @@ class _GalleryPageState extends State<GalleryPage> {
     super.initState();
     // _controller = Get.put(GalleryPageController(), tag: _tag);
     Get.lazyPut<GalleryPageController>(
-      () => GalleryPageController(),
+      () => GalleryPageController(routeGid: _tag),
       tag: _tag,
       fenix: true,
     );
@@ -59,7 +61,6 @@ class _GalleryPageState extends State<GalleryPage> {
   Widget build(BuildContext context) {
     final showSubtitleBelowBar = !kIsWeb &&
         defaultTargetPlatform == TargetPlatform.iOS &&
-        isLayoutLarge &&
         MediaQuery.orientationOf(context) == Orientation.landscape;
 
     Widget body = CustomScrollView(
@@ -88,7 +89,7 @@ class _GalleryPageState extends State<GalleryPage> {
           if (pageState.images.isNotEmpty) {
             Get.toNamed(
               EHRoutes.galleryAllThumbnails,
-              id: isLayoutLarge ? 2 : null,
+              id: RightPaneNavigator.idFor(context),
             );
           }
         },
@@ -188,7 +189,7 @@ class GalleryNavigationBar extends StatelessWidget {
                 child: Icon(CupertinoIcons.tag_circle, size: 28),
               ),
               onPressed: () {
-                controller.addTag();
+                controller.addTag(context);
               },
             ),
             CupertinoButton(
@@ -243,9 +244,9 @@ class _GallerySubtitle extends StatelessWidget {
     return GetBuilder<GalleryPageController>(
       id: GetIds.PAGE_VIEW_HEADER,
       tag: pageCtrlTag,
-      builder: (logic) {
+      builder: (logic) => Obx(() {
         final subtitle = logic.gState.subTitle;
-        if (belowNavigationBar && subtitle.trim().isEmpty) {
+        if (subtitle.trim().isEmpty) {
           return const SizedBox.shrink();
         }
         final text = SelectionArea(
@@ -276,7 +277,7 @@ class _GallerySubtitle extends StatelessWidget {
                 ),
               )
             : text;
-      },
+      }),
     );
   }
 }
@@ -423,7 +424,11 @@ class CommentTile extends StatelessWidget {
       GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () =>
-            Get.toNamed(EHRoutes.galleryComment, id: isLayoutLarge ? 2 : null),
+            Get.toNamed(
+              EHRoutes.galleryComment,
+              arguments: controller.galleryTag,
+              id: RightPaneNavigator.idFor(context),
+            ),
         child: Row(
           children: [
             MiniTitle(title: L10n.of(context).gallery_comments),
@@ -441,10 +446,12 @@ class CommentTile extends StatelessWidget {
           behavior: HitTestBehavior.deferToChild,
           onTap: () => Get.toNamed(
             EHRoutes.galleryComment,
-            id: isLayoutLarge ? 2 : null,
+            arguments: controller.galleryTag,
+            id: RightPaneNavigator.idFor(context),
           ),
           child: Obx(() {
             return TopCommentEx(
+              galleryTag: controller.galleryTag,
               key: ValueKey(
                   controller.gState.comments.map((e) => e.id).join('')),
               comments: controller.gState.comments,
@@ -480,7 +487,7 @@ class ThumbTile extends StatelessWidget {
             onTap: () {
               Get.toNamed(
                 EHRoutes.galleryAllThumbnails,
-                id: isLayoutLarge ? 2 : null,
+                id: RightPaneNavigator.idFor(context),
               );
             },
             child: Row(

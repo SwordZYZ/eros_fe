@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:eros_fe/common/controller/user_controller.dart';
-import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/network/request.dart';
@@ -23,12 +22,11 @@ enum EditState {
 }
 
 class CommentController extends GetxController {
-  CommentController();
+  CommentController({required this.galleryTag});
 
-  GalleryPageController get pageController {
-    logger.t('CommentController -> pageCtrlDepth: $pageCtrlTag');
-    return Get.find(tag: pageCtrlTag);
-  }
+  final String galleryTag;
+
+  GalleryPageController get pageController => Get.find(tag: galleryTag);
 
   UserController get userController => Get.find();
   bool get isLogin => userController.isLogin;

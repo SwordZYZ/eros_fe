@@ -134,7 +134,7 @@ class GalleryItemGrid extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Expanded(child: _buildTitle()),
+                        Expanded(child: _buildTitle(context)),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -252,18 +252,18 @@ class GalleryItemGrid extends StatelessWidget {
   }
 
   /// 构建标题
-  Widget _buildTitle() {
-    return Text(
-      galleryProviderController.title,
-      maxLines: kTitleMaxLines,
-      textAlign: TextAlign.left, // 对齐方式
-      overflow: TextOverflow.ellipsis, // 超出部分
-      style: const TextStyle(
-        fontSize: 12,
-        // height: 1.3,
-        // fontWeight: FontWeight.w500,
-      ),
-    );
+  Widget _buildTitle(BuildContext context) {
+    return Obx(() => Text(
+          galleryProviderController.titleFor(context),
+          maxLines: kTitleMaxLines,
+          textAlign: TextAlign.left, // 对齐方式
+          overflow: TextOverflow.ellipsis, // 超出部分
+          style: const TextStyle(
+            fontSize: 12,
+            // height: 1.3,
+            // fontWeight: FontWeight.w500,
+          ),
+        ));
   }
 }
 

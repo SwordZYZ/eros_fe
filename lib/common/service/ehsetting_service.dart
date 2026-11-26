@@ -313,6 +313,20 @@ class EhSettingService extends ProfileService {
   bool get jpnTitleInGalleryPage => _jpnTitleInGalleryPage.value;
   set jpnTitleInGalleryPage(bool val) => _jpnTitleInGalleryPage.value = val;
 
+  final _jpnTitleInGalleryCards = false.obs;
+  bool get jpnTitleInGalleryCards => _jpnTitleInGalleryCards.value;
+  set jpnTitleInGalleryCards(bool value) => _jpnTitleInGalleryCards.value = value;
+
+  bool get prefersJapaneseGalleryCards =>
+      jpnTitleInGalleryPage && jpnTitleInGalleryCards;
+
+  Worker watchGalleryCardTitlePreference(VoidCallback listener) =>
+      everAll([_jpnTitleInGalleryPage, _jpnTitleInGalleryCards], (_) => listener());
+
+  final _showGallerySubtitle = false.obs;
+  bool get showGallerySubtitle => _showGallerySubtitle.value;
+  set showGallerySubtitle(bool value) => _showGallerySubtitle.value = value;
+
   // _showComments
   final _showComments = true.obs;
   bool get showComments => _showComments.value;
@@ -401,6 +415,14 @@ class EhSettingService extends ProfileService {
         ehConfig.jpnTitleInGalleryPage ?? jpnTitleInGalleryPage;
     everProfile<bool>(_jpnTitleInGalleryPage, (val) {
       ehConfig = ehConfig.copyWith(jpnTitleInGalleryPage: val.oN);
+    });
+    jpnTitleInGalleryCards = ehConfig.jpnTitleInGalleryCards ?? false;
+    everProfile<bool>(_jpnTitleInGalleryCards, (value) {
+      ehConfig = ehConfig.copyWith(jpnTitleInGalleryCards: value.oN);
+    });
+    showGallerySubtitle = ehConfig.effectiveShowGallerySubtitle;
+    everProfile<bool>(_showGallerySubtitle, (value) {
+      ehConfig = ehConfig.copyWith(showGallerySubtitle: value.oN);
     });
 
     // nativeHttpClientAdapter

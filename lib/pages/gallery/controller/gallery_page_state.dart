@@ -93,56 +93,18 @@ class GalleryPageState {
   final Map<int, Future<List<GalleryImage>>> mapLoadImagesForSer = {};
   final RxList<GalleryComment> comments = <GalleryComment>[].obs;
 
-  // 副标题
-  final _subTitle = ''.obs;
-  set subTitle(String val) => _subTitle.value = val;
+  String get _originalTitle => galleryProvider?.englishTitle ?? '';
+  String get _japaneseTitle => galleryProvider?.japaneseTitleForDisplay ?? '';
+
+  bool get _usesJapaneseTitle =>
+      _ehSettingService.jpnTitleInGalleryPage && _japaneseTitle.isNotEmpty;
+
+  String get mainTitle => _usesJapaneseTitle ? _japaneseTitle : _originalTitle;
+
   String get subTitle {
-    // logger.d('${galleryProvider.japaneseTitle} ${galleryProvider.englishTitle}');
-
-    if ((_ehSettingService.jpnTitleInGalleryPage) &&
-        (galleryProvider?.japaneseTitle?.isNotEmpty ?? false)) {
-      return galleryProvider?.englishTitle ?? '';
-    } else {
-      return galleryProvider?.japaneseTitle ?? '';
-    }
-
-    // if (_subTitle.value.isNotEmpty) {
-    //   return _subTitle.value;
-    // }
-    //
-    // if (firstMainTitle == galleryProvider?.englishTitle) {
-    //   _subTitle.value = galleryProvider?.japaneseTitle ?? '';
-    //   // return galleryProvider?.japaneseTitle ?? '';
-    // } else {
-    //   // return galleryProvider?.englishTitle ?? '';
-    //   _subTitle.value = galleryProvider?.englishTitle ?? '';
-    // }
-    //
-    // return _subTitle.value;
-  }
-
-  String firstMainTitle = '';
-
-  // 根据设置的语言显示的标题
-  String get mainTitle {
-    if ((_ehSettingService.jpnTitleInGalleryPage) &&
-        (galleryProvider?.japaneseTitle?.isNotEmpty ?? false)) {
-      return galleryProvider?.japaneseTitle ?? '';
-    } else {
-      return galleryProvider?.englishTitle ?? '';
-    }
-
-    // if (firstMainTitle.isEmpty) {
-    //   firstMainTitle = galleryProvider?.englishTitle ?? '';
-    // }
-    //
-    // if (firstMainTitle == galleryProvider?.englishTitle) {
-    //   return galleryProvider?.englishTitle ?? '';
-    // } else {
-    //   return galleryProvider?.japaneseTitle ??
-    //       galleryProvider?.englishTitle ??
-    //       '';
-    // }
+    if (!_ehSettingService.showGallerySubtitle) return '';
+    final alternate = _usesJapaneseTitle ? _originalTitle : _japaneseTitle;
+    return alternate.trim() == mainTitle.trim() ? '' : alternate;
   }
 
   GalleryItemController? get itemController {

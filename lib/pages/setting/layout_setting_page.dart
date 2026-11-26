@@ -1,7 +1,7 @@
 import 'package:eros_fe/common/controller/tag_trans_controller.dart';
 import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/const/theme_colors.dart';
@@ -77,7 +77,7 @@ class LayoutSettingList extends StatelessWidget {
           onTap: () {
             Get.toNamed(
               EHRoutes.pageSetting,
-              id: isLayoutLarge ? 2 : null,
+              id: RightPaneNavigator.idFor(context),
             );
           },
         ),
@@ -98,7 +98,7 @@ class LayoutSettingList extends StatelessWidget {
               onTap: () {
                 Get.toNamed(
                   EHRoutes.tagTranslate,
-                  id: isLayoutLarge ? 2 : null,
+                  id: RightPaneNavigator.idFor(context),
                 );
               },
             ),
@@ -114,6 +114,34 @@ class LayoutSettingList extends StatelessWidget {
                 },
               );
             }),
+          ),
+
+          Obx(() {
+            final enabled = _ehSettingService.jpnTitleInGalleryPage;
+            return EhCupertinoListTile(
+              padding: const EdgeInsetsDirectional.fromSTEB(36, 2, 14, 2),
+              title: Text(
+                L10n.of(context).japanese_title_in_gallery_cards,
+                style: enabled
+                    ? null
+                    : TextStyle(
+                        color: CupertinoColors.secondaryLabel.resolveFrom(context),
+                      ),
+              ),
+              trailing: CupertinoSwitch(
+                value: _ehSettingService.jpnTitleInGalleryCards,
+                onChanged: enabled
+                    ? (value) => _ehSettingService.jpnTitleInGalleryCards = value
+                    : null,
+              ),
+            );
+          }),
+          EhCupertinoListTile(
+            title: Text(L10n.of(context).show_gallery_subtitle),
+            trailing: Obx(() => CupertinoSwitch(
+                  value: _ehSettingService.showGallerySubtitle,
+                  onChanged: (value) => _ehSettingService.showGallerySubtitle = value,
+                )),
           ),
 
           // showComments switch
@@ -230,7 +258,7 @@ class LayoutSettingList extends StatelessWidget {
           onTap: () {
             Get.toNamed(
               EHRoutes.itemWidthSetting,
-              id: isLayoutLarge ? 2 : null,
+              id: RightPaneNavigator.idFor(context),
             );
           },
         ),
@@ -275,7 +303,7 @@ class LayoutSettingList extends StatelessWidget {
           onTap: () {
             Get.toNamed(
               EHRoutes.avatarSetting,
-              id: isLayoutLarge ? 2 : null,
+              id: RightPaneNavigator.idFor(context),
             );
           },
         ),

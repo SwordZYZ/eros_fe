@@ -1,8 +1,6 @@
-import 'package:collection/collection.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/component/setting_base.dart';
-import 'package:eros_fe/route/second_observer.dart';
 import 'package:eros_fe/utils/logger.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -96,17 +94,7 @@ class _SettingItems extends State<SettingItems> {
       behavior: HitTestBehavior.opaque,
       onTap: () {
         loggerNoStack.t('set tap ${widget.text} ');
-        if (isLayoutLarge) {
-          final topRoute =
-              SecondNavigatorObserver().history.lastOrNull?.settings.name;
-          if (topRoute?.startsWith('/setting') ?? false) {
-            Get.offNamed(widget.route, id: 2);
-          } else {
-            Get.toNamed(widget.route, id: 2);
-          }
-        } else {
-          Get.toNamed(widget.route);
-        }
+        RightPaneNavigator.open(widget.route);
       },
       onTapDown: (_) => _updatePressedColor(),
       onTapUp: (_) {

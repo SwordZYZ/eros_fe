@@ -7,7 +7,7 @@ import 'package:eros_fe/common/controller/localfav_controller.dart';
 import 'package:eros_fe/common/parser/eh_parser.dart';
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/component/exception/error.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/network/api.dart';
@@ -31,7 +31,10 @@ typedef ImageCallback = GalleryImage Function(GalleryImage image);
 
 class GalleryPageController extends GetxController
     with StateMixin<GalleryProvider> {
-  GalleryPageController();
+  GalleryPageController({this.routeGid});
+
+  final String? routeGid;
+  late final String galleryTag = routeGid ?? pageCtrlTag;
 
   late final GalleryPageState gState;
 
@@ -63,7 +66,7 @@ class GalleryPageController extends GetxController
 
     logger.t('GalleryPageController $pageCtrlTag onInit');
 
-    final tag = pageCtrlTag;
+    final tag = galleryTag;
     logger.d('>>>> get GalleryRepository tag $tag');
     final galleryRepository = Get.find<GalleryRepository>(tag: tag);
     bool isStateFromCache = false;
@@ -715,10 +718,10 @@ class GalleryPageController extends GetxController
     );
   }
 
-  Future<void> addTag() async {
+  Future<void> addTag(BuildContext context) async {
     final dynamic _rult = await Get.toNamed(
       EHRoutes.addTag,
-      id: isLayoutLarge ? 2 : null,
+      id: RightPaneNavigator.idFor(context),
     );
     if (_rult != null && _rult is String) {
       logger.t('addTag $_rult');

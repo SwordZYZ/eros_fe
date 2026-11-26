@@ -1,3 +1,4 @@
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/const/theme_colors.dart';
@@ -136,7 +137,7 @@ class _GalleryInfoBarState extends State<GalleryInfoBar> {
             onTap: () {
               Get.toNamed(
                 EHRoutes.galleryInfo,
-                id: isLayoutLarge ? 2 : null,
+                id: RightPaneNavigator.idFor(context),
               );
             },
             onTapDown: (_) {

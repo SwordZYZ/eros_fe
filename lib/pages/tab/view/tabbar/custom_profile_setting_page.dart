@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:eros_fe/common/controller/tag_trans_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
 import 'package:eros_fe/component/setting_base.dart';
 import 'package:eros_fe/index.dart';
@@ -23,7 +22,9 @@ const kSegmentedPadding = EdgeInsets.symmetric(horizontal: 6, vertical: 4);
 const kSegmentedTextStyle = TextStyle(height: 1.1, fontSize: 14);
 
 class CustomProfileSettingPage extends StatefulWidget {
-  const CustomProfileSettingPage({super.key});
+  const CustomProfileSettingPage({super.key, this.profile});
+
+  final CustomProfile? profile;
 
   @override
   State<CustomProfileSettingPage> createState() =>
@@ -41,6 +42,7 @@ class _CustomProfileSettingPageState extends State<CustomProfileSettingPage> {
   final _listModeIsPopular = false.obs;
 
   late CustomProfile _customProfile;
+  bool _editingGroupName = false;
 
   @override
   void initState() {
@@ -55,7 +57,7 @@ class _CustomProfileSettingPageState extends State<CustomProfileSettingPage> {
     //     : CustomProfile(name: '', uuid: generateUuidv4());
 
     // arguments 方式不能跨栈传递，改回依赖注入
-    _customProfile = Get.find<CustomProfile>();
+    _customProfile = widget.profile ?? Get.find<CustomProfile>();
 
     _searchWithMinRating.value =
         _customProfile.advSearch?.searchWithMinRating ?? false;
@@ -69,8 +71,12 @@ class _CustomProfileSettingPageState extends State<CustomProfileSettingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final keyboardInset = _editingGroupName
+        ? MediaQuery.viewInsetsOf(context).bottom
+        : 0.0;
     return CupertinoPageScaffold(
       backgroundColor: CupertinoColors.systemGroupedBackground,
+      resizeToAvoidBottomInset: !_editingGroupName,
       navigationBar: CupertinoNavigationBar(
         trailing: CupertinoButton(
           padding: const EdgeInsets.all(0),
@@ -88,9 +94,8 @@ class _CustomProfileSettingPageState extends State<CustomProfileSettingPage> {
               return;
             }
 
-            Get.back(
-              id: isLayoutLarge ? 2 : null,
-              result: _customProfile.copyWith(
+            Navigator.of(context).pop(
+              _customProfile.copyWith(
                 lastEditTime: DateTime.now().millisecondsSinceEpoch.oN,
               ),
             );
@@ -99,24 +104,38 @@ class _CustomProfileSettingPageState extends State<CustomProfileSettingPage> {
       ).withWindowAwareBackButton(),
       child: CustomScrollView(
         slivers: [
-          SliverSafeArea(
-            sliver: buildCustomProfileEditView(),
+          SliverPadding(
+            // Keep the form painted behind the name keyboard as it slides away.
+            padding: EdgeInsets.only(bottom: keyboardInset),
+            sliver: SliverSafeArea(
+              sliver: buildCustomProfileEditView(keyboardInset),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget buildCustomProfileEditView() {
+  Widget buildCustomProfileEditView(double keyboardInset) {
     List<Widget> _mainTiles = [
       SliverCupertinoListSection.listInsetGrouped(children: [
-        CupertinoTextInputListTile(
-          title: L10n.of(context).groupName,
-          initValue: _customProfile.name,
-          onChanged: (String val) {
-            _customProfile = _customProfile.copyWith(name: val);
+        Focus(
+          onFocusChange: (focused) {
+            if (mounted) {
+              setState(() => _editingGroupName = focused);
+            }
           },
-        )
+          child: CupertinoTextInputListTile(
+            title: L10n.of(context).groupName,
+            initValue: _customProfile.name,
+            scrollPadding: const EdgeInsets.all(20.0).copyWith(
+              bottom: 20.0 + keyboardInset,
+            ),
+            onChanged: (String val) {
+              _customProfile = _customProfile.copyWith(name: val);
+            },
+          ),
+        ),
       ]),
 
       //

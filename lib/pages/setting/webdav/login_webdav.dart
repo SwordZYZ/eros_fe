@@ -1,5 +1,4 @@
 import 'package:eros_fe/common/controller/webdav_controller.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
@@ -138,7 +137,7 @@ class LoginWebDAV extends GetView<WebdavController> {
                                 final result =
                                     await controller.pressLoginWebDAV();
                                 if (result != null && result) {
-                                  Get.back(id: isLayoutLarge ? 2 : null);
+                                  Navigator.of(context).pop();
                                 }
                               },
                         child: controller.loadingLogin

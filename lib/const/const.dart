@@ -162,6 +162,7 @@ const GalleryImage kDefGalleryImage = GalleryImage(
 
 const EhConfig kDefEhConfig = EhConfig(
   jpnTitleInGalleryPage: false,
+  showGallerySubtitle: false,
   tagTranslat: false,
   tagTranslatVer: '',
   favoritesOrder: '',

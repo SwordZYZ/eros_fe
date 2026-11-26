@@ -5,6 +5,7 @@ import 'package:eros_fe/common/controller/mysql_controller.dart';
 import 'package:eros_fe/common/controller/webdav_controller.dart';
 import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/models/base/eh_models.dart';
+import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/pages/image_view/common.dart';
 import 'package:eros_fe/utils/logger.dart';
 import 'package:get/get.dart';
@@ -15,12 +16,52 @@ import '../../pages/gallery/controller/gallery_page_state.dart';
 const _kMaxPageState = 60;
 
 class GalleryCacheController extends GetxController {
+  GalleryCacheController({this.fetchJapaneseTitles = Api.getJapaneseGalleryTitles});
+
+  final Future<Map<String, String>> Function(List<List<String>>) fetchJapaneseTitles;
+
   final WebdavController webdavController = Get.find();
   LinkedHashMap<String, GalleryCache> gCacheMap = LinkedHashMap();
 
   final MysqlController mysqlController = Get.find();
 
-  final Map<String, GalleryProvider?> _galleryProviderCache = {};
+  final _galleryProviderCache = <String, GalleryProvider?>{}.obs;
+  final _japaneseCardTitles = <(String, String), String>{}.obs;
+  final _pendingJapaneseTitles = <(String, String)>{};
+
+  String? japaneseCardTitle(GalleryProvider provider) {
+    return provider.japaneseTitleForDisplay ??
+        getGalleryProviderCache(provider.gid)?.japaneseTitleForDisplay ??
+        _japaneseCardTitles[(provider.gid ?? '', provider.token ?? '')];
+  }
+
+  Future<void> cacheJapaneseCardTitles(Iterable<GalleryProvider> providers) async {
+    final pending = <(String, String)>[];
+    for (final provider in providers) {
+      final gid = provider.gid;
+      final token = provider.token;
+      if (gid == null || gid.isEmpty || token == null || token.isEmpty ||
+          japaneseCardTitle(provider) != null) {
+        continue;
+      }
+      if (_pendingJapaneseTitles.add((gid, token))) pending.add((gid, token));
+    }
+    if (pending.isEmpty) return;
+
+    try {
+      final titles = await fetchJapaneseTitles(
+        [for (final (gid, token) in pending) [gid, token]],
+      );
+      _japaneseCardTitles.addAll({
+        for (final key in pending)
+          if (titles[key.$1] != null) key: titles[key.$1]!,
+      });
+    } catch (error) {
+      logger.w('Could not load Japanese gallery card titles', error: error);
+    } finally {
+      _pendingJapaneseTitles.removeAll(pending);
+    }
+  }
 
   GalleryProvider? getGalleryProviderCache(String? gid) {
     return _galleryProviderCache[gid ?? ''];

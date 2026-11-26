@@ -3398,21 +3398,41 @@ class L10n {
     );
   }
 
-  /// `Japanese Title in Gallery`
+  /// `Prefer Japanese titles in details`
   String get japanese_title_in_gallery {
     return Intl.message(
-      'Japanese Title in Gallery',
+      'Prefer Japanese titles in details',
       name: 'japanese_title_in_gallery',
       desc: '',
       args: [],
     );
   }
 
-  /// `Only effective in gallery page`
+  /// `Use the original title when no Japanese title is available.`
   String get japanese_title_in_gallery_summary {
     return Intl.message(
-      'Only effective in gallery page',
+      'Use the original title when no Japanese title is available.',
       name: 'japanese_title_in_gallery_summary',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Apply to gallery cards`
+  String get japanese_title_in_gallery_cards {
+    return Intl.message(
+      'Apply to gallery cards',
+      name: 'japanese_title_in_gallery_cards',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Show detail subtitle`
+  String get show_gallery_subtitle {
+    return Intl.message(
+      'Show detail subtitle',
+      name: 'show_gallery_subtitle',
       desc: '',
       args: [],
     );

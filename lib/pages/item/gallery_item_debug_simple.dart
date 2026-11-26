@@ -26,11 +26,11 @@ class GalleryItemDebugSimple extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    galleryProviderController.title,
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 4,
-                  ),
+                  child: Obx(() => Text(
+                        galleryProviderController.titleFor(context),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 4,
+                      )),
                 ),
               ],
             ),

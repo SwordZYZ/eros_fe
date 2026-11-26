@@ -26,8 +26,8 @@ class HomePage extends GetView<TabHomeController> {
 
         layoutServices.layoutMode = getLayoutMode(context, tabletLayoutType);
 
-        if (isLayoutLarge) {
-          return const TabHomeLarge();
+        if (isLayoutLarge || Global.isIPad) {
+          return TabHomeLarge(split: isLayoutLarge);
         } else {
           return const TabHomeSmall();
         }

@@ -1,7 +1,7 @@
 import 'package:eros_fe/common/controller/tag_trans_controller.dart';
 import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
 import 'package:eros_fe/component/setting_base.dart';
 import 'package:eros_fe/index.dart';
@@ -132,7 +132,7 @@ class ListViewEhSetting extends StatelessWidget {
             onTap: () {
               Get.toNamed(
                 EHRoutes.mySettings,
-                id: isLayoutLarge ? 2 : null,
+                id: RightPaneNavigator.idFor(context),
               );
             },
           ),
@@ -144,7 +144,7 @@ class ListViewEhSetting extends StatelessWidget {
             onTap: () {
               Get.toNamed(
                 EHRoutes.myTags,
-                id: isLayoutLarge ? 2 : null,
+                id: RightPaneNavigator.idFor(context),
               );
             },
           ),
@@ -218,7 +218,7 @@ class ListViewEhSetting extends StatelessWidget {
           onTap: () {
             Get.toNamed(
               EHRoutes.webDavSetting,
-              id: isLayoutLarge ? 2 : null,
+              id: RightPaneNavigator.idFor(context),
             );
           },
         ),
@@ -228,7 +228,7 @@ class ListViewEhSetting extends StatelessWidget {
           onTap: () {
             Get.toNamed(
               EHRoutes.mysqlSync,
-              id: isLayoutLarge ? 2 : null,
+              id: RightPaneNavigator.idFor(context),
             );
           },
         ),

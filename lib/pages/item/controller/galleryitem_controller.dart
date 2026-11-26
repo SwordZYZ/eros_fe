@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:collection/collection.dart';
+import 'package:eros_fe/common/controller/gallerycache_controller.dart';
 import 'package:eros_fe/common/controller/history_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
@@ -107,14 +108,16 @@ class GalleryItemController extends GetxController {
     );
   }
 
-  String get title {
-    // if ((_ehSettingService.isJpnTitle.value) &&
-    //     (galleryProvider.japaneseTitle?.isNotEmpty ?? false)) {
-    //   return galleryProvider.japaneseTitle ?? '';
-    // } else {
-    //   return galleryProvider.englishTitle ?? '';
-    // }
-    return galleryProvider.englishTitle ?? '';
+  String get title => galleryProvider.englishTitle ?? '';
+
+  String titleFor(BuildContext context) {
+    final provider = galleryProvider;
+    if (context.dependOnInheritedWidgetOfExactType<GalleryCardTitleScope>() != null &&
+        _ehSettingService.prefersJapaneseGalleryCards) {
+      final title = Get.find<GalleryCacheController>().japaneseCardTitle(provider);
+      if (title?.isNotEmpty ?? false) return title!;
+    }
+    return title;
   }
 
   Rx<Color?> colorTap = ehTheme.itemBackgroundColor.obs;
@@ -294,4 +297,11 @@ class _GalleryCardData {
 
   GalleryProvider row;
   final Rx<GalleryProvider> provider;
+}
+
+class GalleryCardTitleScope extends InheritedWidget {
+  const GalleryCardTitleScope({super.key, required super.child});
+
+  @override
+  bool updateShouldNotify(GalleryCardTitleScope oldWidget) => false;
 }

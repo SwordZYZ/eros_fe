@@ -218,10 +218,13 @@ class MessageLookup extends MessageLookupByLibrary {
     "input_error": MessageLookupByLibrary.simpleMessage("인풋 에러"),
     "instantly": MessageLookupByLibrary.simpleMessage("즉시"),
     "japanese_title_in_gallery": MessageLookupByLibrary.simpleMessage(
-      "Japanese Title in Gallery",
+      "상세 페이지에 일본어 제목 우선 표시",
+    ),
+    "japanese_title_in_gallery_cards": MessageLookupByLibrary.simpleMessage(
+      "갤러리 카드에도 적용",
     ),
     "japanese_title_in_gallery_summary": MessageLookupByLibrary.simpleMessage(
-      "Only effective in gallery page",
+      "일본어 제목이 없으면 원래 제목을 표시합니다.",
     ),
     "jump_next": MessageLookupByLibrary.simpleMessage("Next"),
     "jump_or_seek": MessageLookupByLibrary.simpleMessage("Jump or Seek"),
@@ -411,6 +414,9 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "show_comments": MessageLookupByLibrary.simpleMessage("Show Comments"),
     "show_filter": MessageLookupByLibrary.simpleMessage("필터 표시"),
+    "show_gallery_subtitle": MessageLookupByLibrary.simpleMessage(
+      "상세 페이지 부제목 표시",
+    ),
     "show_gallery_tags": MessageLookupByLibrary.simpleMessage(
       "Show Gallery Tags",
     ),

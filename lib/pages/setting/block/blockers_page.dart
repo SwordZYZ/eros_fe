@@ -1,5 +1,5 @@
 import 'package:eros_fe/common/controller/block_controller.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/component/setting_base.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
@@ -107,7 +107,7 @@ class BlockersPage extends GetView<BlockController> {
                     onTap: () {
                       Get.toNamed(
                         EHRoutes.blockRules,
-                        id: isLayoutLarge ? 2 : null,
+                        id: RightPaneNavigator.idFor(context),
                       );
                     },
                   ),

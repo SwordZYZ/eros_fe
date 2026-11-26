@@ -1,5 +1,4 @@
-import 'dart:math';
-
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/tab/view/download_page.dart';
@@ -11,8 +10,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 
-import '../../../common/service/layout_service.dart';
-import '../../../route/first_observer.dart';
 import '../comm.dart';
 import '../view/setting_page.dart';
 
@@ -299,33 +296,17 @@ class TabHomeController extends GetxController {
   }
 
   Future<bool> onWillPop() async {
-    if (!isLayoutLarge) {
-      return await doubleClickBack();
+    if (RightPaneNavigator.id != null) {
+      final right = Get.nestedKey(RightPaneNavigator.navigatorId)?.currentState;
+      if (RightPaneNavigator.pages.isNotEmpty &&
+          (await right?.maybePop() ?? false)) {
+        return false;
+      }
+      if (await Get.nestedKey(1)?.currentState?.maybePop() ?? false) {
+        return false;
+      }
     }
-
-    logger.t(
-        'history first ${FirstNavigatorObserver().history.map((e) => e.settings.name).join(', ')} ');
-
-    logger.t(
-        'history second ${SecondNavigatorObserver().history.map((e) => e.settings.name).join(', ')} ');
-
-    logger.t(
-        '${FirstNavigatorObserver().history.length} ${SecondNavigatorObserver().history.length} ');
-
-    final history = SecondNavigatorObserver().history;
-    final prevSecondRoute = history[max(0, history.length - 2)].settings.name;
-    logger.t('prevSecondRoute $prevSecondRoute');
-
-    if (SecondNavigatorObserver().history.length > 1 &&
-        prevSecondRoute != EHRoutes.root) {
-      Get.back(id: 2);
-      return false;
-    } else if (FirstNavigatorObserver().history.length > 1) {
-      Get.back(id: 1);
-      return false;
-    } else {
-      return await doubleClickBack();
-    }
+    return doubleClickBack();
   }
 
   Future<void> onPopInvoked(bool didPop) async {

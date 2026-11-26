@@ -27,6 +27,14 @@ class CustomSubListController extends TabViewController {
 
   CustomProfile? get profile => _customTabbarController.profileMap[profileUuid];
 
+  @override
+  void change(List<GalleryProvider>? newState, {RxStatus? status}) {
+    super.change(newState, status: status);
+    if (_customTabbarController.currProfileUuid == profileUuid) {
+      _customTabbarController.refreshJapaneseCardTitles();
+    }
+  }
+
   FetchListClient getFetchListClient(FetchParams fetchParams) {
     logger.t('CustomSubListController getFetchListClient $fetchParams');
     return SearchFetchListClient(fetchParams: fetchParams);

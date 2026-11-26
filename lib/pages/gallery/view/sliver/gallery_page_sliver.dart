@@ -1,3 +1,4 @@
+import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/index.dart';
@@ -160,7 +161,8 @@ class _GallerySliverPageState extends State<GallerySliverPage> {
             behavior: HitTestBehavior.opaque,
             onTap: () => Get.toNamed(
               EHRoutes.galleryComment,
-              id: isLayoutLarge ? 2 : null,
+              arguments: _controller.galleryTag,
+              id: RightPaneNavigator.idFor(context),
             ),
             child: Row(
               children: [
@@ -183,10 +185,12 @@ class _GallerySliverPageState extends State<GallerySliverPage> {
                   behavior: HitTestBehavior.deferToChild,
                   onTap: () => Get.toNamed(
                     EHRoutes.galleryComment,
-                    id: isLayoutLarge ? 2 : null,
+                    arguments: _controller.galleryTag,
+                    id: RightPaneNavigator.idFor(context),
                   ),
                   child: Obx(() {
                     return TopCommentEx(
+                      galleryTag: _controller.galleryTag,
                       key: ValueKey(_controller.gState.comments
                           .map((e) => e.id)
                           .join('')),
@@ -246,7 +250,7 @@ class _GallerySliverPageState extends State<GallerySliverPage> {
           if (pageState.images.isNotEmpty) {
             Get.toNamed(
               EHRoutes.galleryAllThumbnails,
-              id: isLayoutLarge ? 2 : null,
+              id: RightPaneNavigator.idFor(context),
             );
           }
         },
@@ -354,7 +358,7 @@ class _GallerySliverPageState extends State<GallerySliverPage> {
                 child: Icon(CupertinoIcons.tags, size: 24),
               ),
               onPressed: () {
-                _controller.addTag();
+                _controller.addTag(context);
               },
             ),
             CupertinoButton(
