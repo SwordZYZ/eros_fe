@@ -130,7 +130,7 @@ class GalleryItemSimpleWidget extends StatelessWidget {
       ),
       // 不可见区域点击有效
       behavior: HitTestBehavior.opaque,
-      onTap: () => galleryProviderController.onTap(tabTag),
+      onTap: () => galleryProviderController.onTap(context, tabTag),
       onTapDown: galleryProviderController.onTapDown,
       onTapUp: galleryProviderController.onTapUp,
       onTapCancel: galleryProviderController.onTapCancel,

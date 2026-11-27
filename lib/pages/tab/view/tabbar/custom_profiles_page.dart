@@ -25,7 +25,7 @@ class CustomProfilesPage extends GetView<CustomTabbarController> {
             title: Text(element.name),
             trailing: const CupertinoListTileChevron(),
             onTap: () {
-              controller.toEditPage(uuid: element.uuid);
+              controller.toEditPage(uuid: element.uuid, fromGroupList: true);
             },
           );
 
@@ -171,7 +171,7 @@ class CustomProfilesPage extends GetView<CustomTabbarController> {
                     CupertinoIcons.plus_circle,
                     size: 28,
                   ),
-                  onPressed: controller.toEditPage,
+                  onPressed: () => controller.toEditPage(fromGroupList: true),
                 ),
               ],
             );

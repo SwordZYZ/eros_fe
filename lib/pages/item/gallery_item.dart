@@ -37,7 +37,7 @@ class GalleryItemWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => itemController.onTap(tabTag),
+      onTap: () => itemController.onTap(context, tabTag),
       onTapDown: itemController.onTapDown,
       onTapUp: itemController.onTapUp,
       onTapCancel: itemController.onTapCancel,

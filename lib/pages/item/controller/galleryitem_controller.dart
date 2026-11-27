@@ -123,10 +123,13 @@ class GalleryItemController extends GetxController {
   Rx<Color?> colorTap = ehTheme.itemBackgroundColor.obs;
 
   /// 点击item
-  void onTap(dynamic tabTag) {
+  void onTap(BuildContext context, dynamic tabTag) {
     logger.t('${galleryProvider.englishTitle} ');
     NavigatorUtil.goGalleryPage(
-        galleryProvider: galleryProvider, tabTag: tabTag);
+      galleryProvider: galleryProvider,
+      tabTag: tabTag,
+      sourceRoute: ModalRoute.of(context),
+    );
   }
 
   void onTapDown(_) => _updatePressedColor();

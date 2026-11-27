@@ -522,10 +522,14 @@ class AppPages {
               page: () => const CustomProfilesPage(),
             );
           case EHRoutes.customProfileSetting:
+            final arguments = settings.arguments;
             return GetPageRoute(
               settings: settings,
               page: () => CustomProfileSettingPage(
-                profile: settings.arguments as CustomProfile?,
+                profile: arguments is (CustomProfile, bool)
+                    ? arguments.$1
+                    : arguments as CustomProfile?,
+                fromGroupList: arguments is (CustomProfile, bool) && arguments.$2,
               ),
               transition: Transition.fadeIn,
               customTransition: rightPaneTransition,

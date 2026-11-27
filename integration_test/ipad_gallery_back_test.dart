@@ -36,6 +36,7 @@ import 'package:eros_fe/pages/tab/view/tabbar/custom_profile_setting_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_profiles_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_tabbar_page.dart';
 import 'package:eros_fe/widget/link_scroll_bar.dart';
+import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,6 +60,7 @@ const _blockedPagination = bool.fromEnvironment(
   'IOS_BLOCKED_GALLERY_PAGINATION',
 );
 const _returnCase = String.fromEnvironment('IOS_RETURN_CASE');
+const _labelOrigins = bool.fromEnvironment('IOS_BACK_LABEL_ORIGINS');
 const _blockedTitle = 'ブロック対象のページ';
 
 class _OfflineAvatar extends AvatarController {
@@ -350,10 +352,12 @@ void main() {
     // visitor. Hit testing below still filters out clipped and cached cards.
     final cards = find.byType(GalleryItemWidget, skipOffstage: false);
     final gallery = find.byType(GalleryPage);
-    final back = find.descendant(
-      of: gallery,
-      matching: find.byType(CupertinoNavigationBarBackButton),
+    final navigationBackButtons = find.byWidgetPredicate(
+      (widget) =>
+          widget is CupertinoNavigationBarBackButton ||
+          widget.key == NavigationBackLabel.longTitleButtonKey,
     );
+    final back = find.descendant(of: gallery, matching: navigationBackButtons);
     final detailActions = find.descendant(
       of: gallery,
       matching: find.byType(GalleryActions),
@@ -652,6 +656,8 @@ void main() {
       Future<void> checkDetailReturn(
         String name, {
         bool viaLink = false,
+        String? destination,
+        NavigatorState? sourceNavigator,
       }) async {
         await tester.drag(
           cardFinder(visibleCards().last),
@@ -666,6 +672,23 @@ void main() {
             (visible.last.widget as GalleryItemWidget).galleryProvider.gid;
         await tester.tap(cardFinder(visible.first));
         await waitForDetail();
+        if (sourceNavigator != null) {
+          expect(
+            ModalRoute.of(tester.element(gallery))?.navigator,
+            same(sourceNavigator),
+          );
+          expect(RightPaneNavigator.pages, isEmpty);
+        }
+        if (destination != null) {
+          expect(
+            find.descendant(
+              of: back.hitTestable(),
+              matching: find.text(destination),
+            ),
+            findsOneWidget,
+          );
+          debugPrint('N2_BACK_LABEL $name -> $destination');
+        }
         if (viaLink) {
           NavigatorUtil.goGalleryPage(
             url: 'https://e-hentai.org/g/$linkTarget/localfixture/',
@@ -705,7 +728,7 @@ void main() {
         }
       }
 
-      if (_returnCase == 'single') {
+      if (_returnCase == 'single' && !_labelOrigins) {
         final entries = Get.find<HistoryController>().histories;
         entries
           ..clear()
@@ -713,11 +736,31 @@ void main() {
             for (final (index, item) in items.indexed)
               item.copyWith(lastViewTime: (items.length - index).oN),
           ]);
-        Get.toNamed<void>(EHRoutes.history);
+        final tabMap = Get.find<TabHomeController>().tabMap;
+        final previousTabs = Map<String, bool>.of(tabMap);
+        addTearDown(() => tabMap.assignAll(previousTabs));
+        tabMap[EHRoutes.history] = false;
+        tabMap[EHRoutes.download] = false;
+        await settleNavigation();
+        final menu = find.byIcon(CupertinoIcons.ellipsis_circle).hitTestable();
+        expect(menu, findsOneWidget);
+        await tester.tap(menu);
+        await settleNavigation();
+        final historyLabel = L10n.current.tab_history;
+        await tester.tap(find.text(historyLabel).hitTestable());
         await settleNavigation();
         final history = find.byType(HistoryTab);
         expect(history, findsOneWidget);
-        await checkDetailReturn('single history');
+        final historyRoute = ModalRoute.of(tester.element(history))!;
+        expect(historyRoute.navigator, same(Get.key.currentState));
+        await checkDetailReturn(
+          'single history menu',
+          destination: historyLabel,
+          sourceNavigator: historyRoute.navigator,
+        );
+        expect(ModalRoute.of(tester.element(history)), same(historyRoute));
+        expect(historyRoute.isCurrent, isTrue);
+        tabMap.assignAll(previousTabs);
         // Reveal the history toolbar before leaving the fixture route.
         Scrollable.of(
           visibleCards().first,
@@ -726,14 +769,22 @@ void main() {
         await settleNavigation();
         final historyBack = find.descendant(
           of: history,
-          matching: find.byType(CupertinoNavigationBarBackButton),
+          matching: navigationBackButtons,
         );
         await tester.tap(historyBack.hitTestable());
         await settleNavigation();
         expect(history, findsNothing);
-        await checkDetailReturn('single gallery');
       }
-      for (final type in [SearchType.normal, SearchType.favorite]) {
+      if (_returnCase == 'single') {
+        await checkDetailReturn(
+          'single gallery',
+          destination: L10n.current.tab_gallery,
+        );
+      }
+      for (final type
+          in _labelOrigins
+              ? const <SearchType>[]
+              : [SearchType.normal, SearchType.favorite]) {
         NavigatorUtil.goSearchPage(searchType: type);
         await settleNavigation();
         final search = find.byType(GallerySearchPage);
@@ -751,7 +802,7 @@ void main() {
         );
         final searchBack = find.descendant(
           of: search,
-          matching: find.byType(CupertinoNavigationBarBackButton),
+          matching: navigationBackButtons,
         );
         await tester.tap(searchBack.hitTestable());
         await settleNavigation();
@@ -768,7 +819,12 @@ void main() {
           );
           await tester.tap(tab.hitTestable());
           await settleNavigation();
-          await checkDetailReturn('single $name');
+          await checkDetailReturn(
+            'single $name',
+            destination: name == 'ranking'
+                ? Get.find<TopListViewController>().getTopListTitle
+                : L10n.current.tab_favorite,
+          );
         }
       }
       expect(failures, isEmpty);
@@ -856,7 +912,7 @@ void main() {
       expect(profiles, findsOneWidget, reason: layout);
       final profilesBack = find.descendant(
         of: profiles,
-        matching: find.byType(CupertinoNavigationBarBackButton),
+        matching: navigationBackButtons,
       );
       expect(profilesBack.hitTestable(), findsOneWidget, reason: layout);
       final leftInset = insets!['left']!;
@@ -880,11 +936,30 @@ void main() {
       final editor = find.byType(CustomProfileSettingPage);
       final comments = find.byType(CommentPage);
       Finder backOn(Finder page) => find
-          .descendant(
-            of: page,
-            matching: find.byType(CupertinoNavigationBarBackButton),
-          )
+          .descendant(of: page, matching: navigationBackButtons)
           .hitTestable();
+      void expectLabel(Finder button, String label) {
+        expect(button, findsOneWidget);
+        if (label.isNotEmpty) {
+          expect(
+            find.descendant(of: button, matching: find.text(label)),
+            findsOneWidget,
+          );
+        }
+        if (label.isEmpty) {
+          expect(
+            find.descendant(
+              of: button,
+              matching: find.byWidgetPredicate(
+                (w) => w is Text && (w.data?.isNotEmpty ?? false),
+              ),
+            ),
+            findsNothing,
+          );
+        }
+        debugPrint('N2_BACK_LABEL ${label.isEmpty ? "arrow" : label}');
+      }
+
       Future<void> resize(Size size) async {
         tester.view.physicalSize = size;
         await settleNavigation();
@@ -898,7 +973,9 @@ void main() {
       await tester.tap(galleryFinder);
       await waitForDetail();
       final firstRoute = ModalRoute.of(tester.element(gallery))!;
+      expectLabel(back.hitTestable(), '');
       await resize(narrow);
+      expectLabel(back.hitTestable(), L10n.current.tab_gallery);
       expect(ModalRoute.of(tester.element(gallery)), same(firstRoute));
       await resize(wide);
 
@@ -925,6 +1002,7 @@ void main() {
       await tester.tap(commentTitle.hitTestable());
       await settleNavigation();
       final commentState = tester.state(comments);
+      expectLabel(backOn(comments), L10n.current.back);
       final link = find.descendant(
         of: comments,
         matching: find.byWidgetPredicate(
@@ -935,10 +1013,13 @@ void main() {
       expect(link.hitTestable(), findsOneWidget);
       await resize(narrow);
       expect(tester.state(comments), same(commentState));
+      expectLabel(backOn(comments), L10n.current.back);
+      await resize(const Size(800, 540) * tester.view.devicePixelRatio);
       await tester.tapAt(tester.getTopLeft(link) + const Offset(12, 8));
       await waitForDetail();
       final linkedRoute = ModalRoute.of(tester.element(gallery))!;
       expect(linkedRoute.settings.arguments, '950003001');
+      expectLabel(back.hitTestable(), L10n.current.gallery_comments);
       await resize(wide);
       expect(ModalRoute.of(tester.element(gallery)), same(linkedRoute));
       final commentA = Get.find<CommentController>(tag: '950003000');
@@ -1023,6 +1104,30 @@ void main() {
       );
 
       final l10n = L10n.current;
+      await resize(wide);
+      await tester.tap(groupMenu.hitTestable());
+      await settleNavigation();
+      await tester.tap(group);
+      await settleNavigation();
+      await tester.tap(backOn(profiles));
+      await settleNavigation();
+      expect(profiles, findsNothing);
+      await resize(narrow);
+      expectLabel(backOn(editor), l10n.group);
+      await tester.tap(backOn(editor));
+      await settleNavigation();
+      expect(group, findsOneWidget);
+      await tester.tap(backOn(profiles));
+      await settleNavigation();
+      Get.find<CustomTabbarController>().toEditPage(uuid: groups[1].uuid);
+      await settleNavigation();
+      expectLabel(backOn(editor), l10n.tab_gallery);
+      await tester.tap(backOn(editor));
+      await settleNavigation();
+      expect(profiles, findsNothing);
+      expect(groupMenu.hitTestable(), findsOneWidget);
+      debugPrint('N2_BACK_LABEL group sources passed');
+
       final settingsTab = find
           .descendant(
             of: find.byType(CupertinoTabBar),
@@ -1038,15 +1143,38 @@ void main() {
         EHRoutes.layoutSetting,
       );
       final layout = RightPaneNavigator.pages.single;
+      expectLabel(
+        find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is CupertinoNavigationBarBackButton ||
+                  widget.key == NavigationBackLabel.longTitleButtonKey,
+            )
+            .hitTestable()
+            .last,
+        l10n.tab_setting,
+      );
       await tester.tap(find.text(l10n.tabbar_setting).hitTestable());
       await settleNavigation();
       final child = RightPaneNavigator.pages.last;
       expect(child.settings.name, EHRoutes.pageSetting);
+      expectLabel(
+        find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is CupertinoNavigationBarBackButton ||
+                  widget.key == NavigationBackLabel.longTitleButtonKey,
+            )
+            .hitTestable()
+            .last,
+        l10n.layout,
+      );
       await resize(wide);
       expect(RightPaneNavigator.pages.last, same(child));
       final currentBack = find
           .byType(CupertinoNavigationBarBackButton)
           .hitTestable();
+      expectLabel(currentBack.last, '');
       await tester.tap(currentBack.last);
       await settleNavigation();
       expect(RightPaneNavigator.pages.single, same(layout));
@@ -1121,10 +1249,7 @@ void main() {
       final profiles = find.byType(CustomProfilesPage);
       final editor = find.byType(CustomProfileSettingPage);
       Finder backOn(Finder page) => find
-          .descendant(
-            of: page,
-            matching: find.byType(CupertinoNavigationBarBackButton),
-          )
+          .descendant(of: page, matching: navigationBackButtons)
           .hitTestable();
 
       await tester.tap(groupMenu.hitTestable());
@@ -1484,7 +1609,7 @@ void main() {
     final history = find.byType(HistoryTab);
     final historyBack = find.descendant(
       of: history,
-      matching: find.byType(CupertinoNavigationBarBackButton),
+      matching: navigationBackButtons,
     );
     expect(historyBack.hitTestable(), findsOneWidget);
     await tester.tap(historyBack.hitTestable());

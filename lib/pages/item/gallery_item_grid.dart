@@ -156,7 +156,7 @@ class GalleryItemGrid extends StatelessWidget {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         child: container,
-        onTap: () => galleryProviderController.onTap(tabTag),
+        onTap: () => galleryProviderController.onTap(context, tabTag),
         onLongPress: galleryProviderController.onLongPress,
       ).autoCompressKeyboard(context);
     });

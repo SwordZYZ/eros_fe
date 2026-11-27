@@ -3,6 +3,7 @@ import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/component/setting_base.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/models/base/eh_models.dart';
+import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -31,7 +32,7 @@ class CustomHostsPage extends StatelessWidget {
           middle: Text(_title),
           // transitionBetweenRoutes: false,
           trailing: _buildListBtns(context),
-        ),
+        ).withWindowAwareBackButton(),
         child: Container(
           child: ListView(
             children: <Widget>[

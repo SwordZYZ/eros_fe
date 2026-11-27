@@ -240,14 +240,18 @@ class NavigatorUtil {
         fenix: true,
       );
 
-      if (Global.isIPad &&
+      // A root-level list covers the home panes, even when they are mounted.
+      final fromRoot = sourceNavigator != null &&
+          identical(sourceNavigator, Get.key.currentState);
+      if (!fromRoot &&
+          Global.isIPad &&
           Get.nestedKey(RightPaneNavigator.navigatorId)?.currentState != null) {
         await _openIPadGallery(gid);
         return;
       }
 
       // 不同显示模式下的跳转方式
-      if (isLayoutLarge) {
+      if (isLayoutLarge && !fromRoot) {
         //  大屏幕模式
         // pushPageCtrl 前获取当前的tag
         final curTag = pageCtrlTag;

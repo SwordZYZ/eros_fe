@@ -324,6 +324,45 @@ void main() {
     expect(find.byKey(_groupEditor), findsNothing);
     expect(find.byKey(_groupList), findsOneWidget);
   }, variant: _ipad);
+
+  testWidgets('destination title yields to the arrow when space runs out', (
+    tester,
+  ) async {
+    const destination = 'Advanced settings';
+    final navigator = GlobalKey<NavigatorState>();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 700);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      CupertinoApp(navigatorKey: navigator, home: const SizedBox.expand()),
+    );
+    navigator.currentState!.push<void>(
+      CupertinoPageRoute(
+        builder: (_) => CupertinoPageScaffold(
+          navigationBar: const CupertinoNavigationBar(
+            middle: Text('Child'),
+          ).withWindowAwareBackButton(backDestination: destination),
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(destination), findsOneWidget);
+    expect(find.text('Back'), findsNothing);
+
+    tester.view.physicalSize = const Size(390, 700);
+    await tester.pumpAndSettle();
+    expect(find.text(destination), findsNothing);
+    expect(find.text('Back'), findsNothing);
+    expect(find.byType(CupertinoNavigationBarBackButton), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1200, 700);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(destination));
+    await tester.pumpAndSettle();
+    expect(find.text('Child'), findsNothing);
+  }, variant: _ipad);
 }
 
 Widget _insetProbe(Key key) => WindowControlInsets(

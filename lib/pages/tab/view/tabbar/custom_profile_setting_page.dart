@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:eros_fe/common/controller/tag_trans_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
+import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/route/first_observer.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
 import 'package:eros_fe/component/setting_base.dart';
 import 'package:eros_fe/index.dart';
@@ -22,9 +25,10 @@ const kSegmentedPadding = EdgeInsets.symmetric(horizontal: 6, vertical: 4);
 const kSegmentedTextStyle = TextStyle(height: 1.1, fontSize: 14);
 
 class CustomProfileSettingPage extends StatefulWidget {
-  const CustomProfileSettingPage({super.key, this.profile});
+  const CustomProfileSettingPage({super.key, this.profile, this.fromGroupList = false});
 
   final CustomProfile? profile;
+  final bool fromGroupList;
 
   @override
   State<CustomProfileSettingPage> createState() =>
@@ -74,7 +78,7 @@ class _CustomProfileSettingPageState extends State<CustomProfileSettingPage> {
     final keyboardInset = _editingGroupName
         ? MediaQuery.viewInsetsOf(context).bottom
         : 0.0;
-    return CupertinoPageScaffold(
+    final page = CupertinoPageScaffold(
       backgroundColor: CupertinoColors.systemGroupedBackground,
       resizeToAvoidBottomInset: !_editingGroupName,
       navigationBar: CupertinoNavigationBar(
@@ -101,7 +105,9 @@ class _CustomProfileSettingPageState extends State<CustomProfileSettingPage> {
             );
           },
         ),
-      ).withWindowAwareBackButton(),
+      ).withWindowAwareBackButton(
+        backDestination: widget.fromGroupList ? L10n.of(context).group : null,
+      ),
       child: CustomScrollView(
         slivers: [
           SliverPadding(
@@ -113,6 +119,24 @@ class _CustomProfileSettingPageState extends State<CustomProfileSettingPage> {
           ),
         ],
       ),
+    );
+    if (!widget.fromGroupList) return page;
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop || isLayoutLarge) return;
+        // The left stack can be backed out while this editor remains on the right.
+        scheduleMicrotask(() {
+          final left = Get.nestedKey(1)?.currentState;
+          if (left == null || FirstNavigatorObserver().history.any(
+            (route) => route.navigator == left &&
+                route.isCurrent && route.settings.name == EHRoutes.customProfiles,
+          )) {
+            return;
+          }
+          left.pushNamed(EHRoutes.customProfiles);
+        });
+      },
+      child: page,
     );
   }
 

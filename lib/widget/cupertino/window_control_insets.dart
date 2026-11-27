@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:eros_fe/pages/tab/view/resizable_split_view.dart';
+import 'package:eros_fe/route/back_destination_title.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -174,15 +176,17 @@ class WindowControlInsets extends StatelessWidget {
 }
 
 extension WindowAwareNavigationBar on CupertinoNavigationBar {
-  ObstructingPreferredSizeWidget withWindowAwareBackButton() =>
-      _WindowAwareNavigationBar(this);
+  ObstructingPreferredSizeWidget withWindowAwareBackButton({
+    String? backDestination,
+  }) => _WindowAwareNavigationBar(this, backDestination);
 }
 
 class _WindowAwareNavigationBar extends StatelessWidget
     implements ObstructingPreferredSizeWidget {
-  const _WindowAwareNavigationBar(this.bar);
+  const _WindowAwareNavigationBar(this.bar, this.backDestination);
 
   final CupertinoNavigationBar bar;
+  final String? backDestination;
 
   @override
   Size get preferredSize => bar.preferredSize;
@@ -192,10 +196,104 @@ class _WindowAwareNavigationBar extends StatelessWidget
       bar.shouldFullyObstruct(context);
 
   @override
-  Widget build(BuildContext context) =>
-      bar.leading == null && bar.automaticallyImplyLeading
-      ? WindowAwareNavigationPadding(child: bar)
-      : bar;
+  Widget build(BuildContext context) {
+    final title = bar.middle;
+    BackDestinationTitle.register(context, title is Text ? title.data : null);
+    if (bar.leading != null || !bar.automaticallyImplyLeading) return bar;
+    final label = NavigationBackLabel.of(context, destination: backDestination);
+    final leading = NavigationBackLabel.longTitleButton(label);
+    return WindowAwareNavigationPadding(
+      child: label == null
+          ? bar
+          : CupertinoNavigationBar(
+              previousPageTitle: leading == null ? label : '',
+              leading: leading,
+              automaticallyImplyMiddle: bar.automaticallyImplyMiddle,
+              middle: bar.middle,
+              trailing: bar.trailing,
+              border: bar.border,
+              backgroundColor: bar.backgroundColor,
+              automaticBackgroundVisibility: bar.automaticBackgroundVisibility,
+              enableBackgroundFilterBlur: bar.enableBackgroundFilterBlur,
+              brightness: bar.brightness,
+              padding: NavigationBackLabel.padding(bar.padding, leading),
+              transitionBetweenRoutes: bar.transitionBetweenRoutes,
+              heroTag: bar.heroTag,
+              bottom: bar.bottom,
+            ),
+    );
+  }
+}
+
+class NavigationBackLabel {
+  static const longTitleButtonKey = ValueKey('long-navigation-back-title');
+  static String? of(BuildContext context, {String? destination}) {
+    final route = ModalRoute.of(context);
+    if (kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.iOS ||
+        route == null ||
+        !route.canPop ||
+        (route is PageRoute && route.fullscreenDialog)) {
+      return null;
+    }
+    if (ResizableSplitView.isSplitOf(context, fallback: false)) return '';
+    final title = destination ?? BackDestinationTitle.of(context);
+    if (title == null || title.trim().isEmpty) return '';
+
+    final insets = WindowControlInsets.of(context);
+    final media = MediaQuery.of(context);
+    final painter = TextPainter(
+      text: TextSpan(
+        text: title,
+        style: CupertinoTheme.of(context).textTheme.navActionTextStyle,
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: media.textScaler,
+      maxLines: 1,
+    )..layout();
+    // Leave room for the current title and trailing actions.
+    final budget =
+        (media.size.width - media.padding.horizontal - insets.horizontal) / 3 -
+        44;
+    final fits = painter.width <= budget;
+    painter.dispose();
+    return fits ? title : '';
+  }
+
+  // Cupertino substitutes "Back" for strings longer than 12 characters.
+  static Widget? longTitleButton(String? title) {
+    if (title == null || title.length <= 12) return null;
+    return Builder(
+      builder: (context) => CupertinoButton(
+        key: longTitleButtonKey,
+        padding: const EdgeInsetsDirectional.only(start: 8),
+        onPressed: () => Navigator.maybePop(context),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Directionality.of(context) == TextDirection.ltr
+                  ? CupertinoIcons.chevron_back
+                  : CupertinoIcons.chevron_forward,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static EdgeInsetsDirectional? padding(
+    EdgeInsetsDirectional? padding,
+    Widget? customLeading,
+  ) => customLeading == null
+      ? padding
+      : (padding ?? const EdgeInsetsDirectional.only(end: 16)).copyWith(
+          start: 0,
+        );
 }
 
 class WindowAwareNavigationPadding extends StatelessWidget {

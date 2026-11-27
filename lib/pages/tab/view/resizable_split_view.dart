@@ -15,8 +15,8 @@ class ResizableSplitView extends StatefulWidget {
 
   static const handleKey = ValueKey('split-view-handle');
 
-  static bool isSplitOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_SplitMode>()?.split ?? true;
+  static bool isSplitOf(BuildContext context, {bool fallback = true}) =>
+      context.dependOnInheritedWidgetOfExactType<_SplitMode>()?.split ?? fallback;
 
   final double proportion;
   final ValueChanged<double> onProportionChanged;

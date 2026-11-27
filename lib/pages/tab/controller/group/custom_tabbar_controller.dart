@@ -189,7 +189,7 @@ class CustomTabbarController extends DefaultTabViewController {
   }
 
   // 编辑分组（新增或者修改现有）
-  Future<void> toEditPage({String? uuid}) async {
+  Future<void> toEditPage({String? uuid, bool fromGroupList = false}) async {
     final profile =
         profileMap[uuid] ?? CustomProfile(name: '', uuid: generateUuidv4());
     if (RightPaneNavigator.id == null) {
@@ -198,7 +198,7 @@ class CustomTabbarController extends DefaultTabViewController {
 
     final result = await RightPaneNavigator.open(
       EHRoutes.customProfileSetting,
-      arguments: profile,
+      arguments: fromGroupList ? (profile, true) : profile,
     );
     if (result is CustomProfile) {
       addProfile(result);

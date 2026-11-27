@@ -7,6 +7,7 @@ import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/utils/cust_lib/persistent_header_builder.dart';
 import 'package:eros_fe/utils/cust_lib/sliver/sliver_persistent_header.dart';
 import 'package:eros_fe/utils/logger.dart';
+import 'package:eros_fe/route/back_destination_title.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:eros_fe/widget/refresh.dart';
 import 'package:eros_fe/widget/cupertino/split_left_scroll_scope.dart';
@@ -44,6 +45,7 @@ class _HistoryTabState extends State<HistoryTab> {
   Widget build(BuildContext context) {
     logger.t('build Historyview');
     final String _title = L10n.of(context).tab_history;
+    BackDestinationTitle.register(context, _title);
 
     bool isRefresh = false;
     final navigationBar = CupertinoNavigationBar(

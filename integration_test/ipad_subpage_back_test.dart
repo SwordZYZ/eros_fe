@@ -155,7 +155,8 @@ void main() {
 
     Finder backFor(String route) => find.byElementPredicate(
       (element) =>
-          element.widget is CupertinoNavigationBarBackButton &&
+          (element.widget is CupertinoNavigationBarBackButton ||
+              element.widget.key == NavigationBackLabel.longTitleButtonKey) &&
           ModalRoute.of(element)?.settings.name == route,
     );
 
@@ -180,6 +181,23 @@ void main() {
       final back = backFor(route).hitTestable();
       await waitFor(back);
       checkPosition(back, route, leftPane: leftPane);
+      if (_phone) {
+        final labels = L10n.current;
+        final destination = switch (route) {
+          EHRoutes.customProfiles => labels.tab_gallery,
+          EHRoutes.customProfileSetting => labels.group,
+          EHRoutes.layoutSetting => labels.tab_setting,
+          EHRoutes.pageSetting => labels.layout,
+          _ => null,
+        };
+        if (destination != null) {
+          expect(
+            find.descendant(of: back, matching: find.text(destination)),
+            findsOneWidget,
+          );
+          debugPrint('N2_IPHONE_BACK_LABEL $route -> $destination');
+        }
+      }
       await tester.tap(back);
       await settleNavigation();
       expect(back, findsNothing, reason: route);

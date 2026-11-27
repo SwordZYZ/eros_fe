@@ -10,6 +10,7 @@ import 'package:eros_fe/pages/gallery/view/gallery_widget.dart';
 import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/pages/tab/view/gallery_base.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
+import 'package:eros_fe/route/back_destination_title.dart';
 import 'package:eros_fe/widget/cupertino/split_left_scroll_scope.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:extended_sliver/extended_sliver.dart';
@@ -138,6 +139,9 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
     bool paginationBySearchField = false,
   }) {
     final inset = backInset ?? _backInset(context);
+    BackDestinationTitle.register(context, controller.placeholderText);
+    final backLabel = NavigationBackLabel.of(context);
+    final leading = NavigationBackLabel.longTitleButton(backLabel);
     final title = Obx(
       () => Text(
         controller.placeholderText,
@@ -151,7 +155,11 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
     );
     if (inset == 0) {
       return CupertinoNavigationBar(
-        padding: const EdgeInsetsDirectional.only(end: 10),
+        previousPageTitle: leading == null ? backLabel : '',
+        leading: leading,
+        padding: NavigationBackLabel.padding(
+          const EdgeInsetsDirectional.only(end: 10), leading,
+        ),
         border: null,
         middle: title,
         transitionBetweenRoutes: false,
@@ -170,7 +178,9 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
             id: _SearchToolbarSlot.back,
             child: Padding(
               padding: EdgeInsetsDirectional.only(start: inset),
-              child: const CupertinoNavigationBarBackButton(),
+              child: leading ?? CupertinoNavigationBarBackButton(
+                previousPageTitle: backLabel,
+              ),
             ),
           ),
           LayoutId(

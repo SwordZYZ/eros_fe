@@ -1,5 +1,6 @@
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
+import 'package:eros_fe/route/back_destination_title.dart';
 import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/network/api.dart';
@@ -119,8 +120,15 @@ class GalleryNavigationBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final GalleryProvider? provider = pageState.galleryProvider;
+    BackDestinationTitle.register(context, pageState.mainTitle);
+    final backLabel = NavigationBackLabel.of(context);
+    final leading = NavigationBackLabel.longTitleButton(backLabel);
     final navigationBar = CupertinoSliverNavigationBar(
-      padding: const EdgeInsetsDirectional.only(end: 10),
+      previousPageTitle: leading == null ? backLabel : '',
+      leading: leading,
+      padding: NavigationBackLabel.padding(
+        const EdgeInsetsDirectional.only(end: 10), leading,
+      ),
       largeTitle: showLargeSubtitle
           ? const _GallerySubtitle()
           : const SizedBox.shrink(),
