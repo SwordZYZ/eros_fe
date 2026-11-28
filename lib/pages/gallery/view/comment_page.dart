@@ -5,6 +5,7 @@ import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/gallery/controller/comment_controller.dart';
 import 'package:eros_fe/pages/gallery/view/const.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -44,7 +45,7 @@ class _CommentPageState extends State<CommentPage>
   Widget build(BuildContext context) {
     super.build(context);
     // logger.d('pageCtrlTag $pageCtrlTag');
-    return CupertinoPageScaffold(
+    return EhPageScaffold(
       navigationBar: CupertinoNavigationBar(
         middle: Text(L10n.of(context).gallery_comments),
         previousPageTitle: L10n.of(context).back,

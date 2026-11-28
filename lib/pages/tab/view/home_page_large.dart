@@ -5,9 +5,7 @@ import 'package:eros_fe/route/main_observer.dart';
 import 'package:eros_fe/route/routes.dart';
 import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/route/second_observer.dart';
-import 'package:eros_fe/widget/cupertino/split_left_scroll_scope.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 
 import 'empty.dart';
@@ -63,13 +61,7 @@ class _TabHomeLargeState extends State<TabHomeLarge> {
           return GetPageRoute(
             settings: settings,
             showCupertinoParallax: false,
-            page: () {
-              final page = route.page();
-              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-                return SplitLeftScrollScope(child: page);
-              }
-              return page;
-            },
+            page: route.page,
           );
         }
         return GetPageRoute(

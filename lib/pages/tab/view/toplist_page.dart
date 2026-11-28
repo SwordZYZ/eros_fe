@@ -1,12 +1,11 @@
-import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/models/base/eh_models.dart';
 import 'package:eros_fe/pages/tab/controller/toplist_controller.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/utils/cust_lib/persistent_header_builder.dart';
 import 'package:eros_fe/utils/cust_lib/sliver/sliver_persistent_header.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:eros_fe/widget/refresh.dart';
-import 'package:eros_fe/widget/cupertino/split_left_scroll_scope.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -197,9 +196,7 @@ class _ToplistTabState extends State<ToplistTab> {
 
     return Obx(() {
       final hideTopBarOnScroll = _ehSettingService.hideTopBarOnScroll;
-      return SplitLeftScrollScope.pageScaffold(
-        context,
-        isolateStatusBar: Global.isIPad,
+      return EhPageScaffold(
         navigationBar: hideTopBarOnScroll ? null : navigationBar,
         child: SizeCacheWidget(child: customScrollView),
       );

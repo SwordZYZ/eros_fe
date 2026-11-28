@@ -10,6 +10,7 @@ import 'package:eros_fe/pages/gallery/controller/gallery_page_state.dart';
 import 'package:eros_fe/pages/gallery/view/const.dart';
 import 'package:eros_fe/pages/gallery/view/gallery_widget.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/gallery_page_sliver.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -102,7 +103,7 @@ class _GalleryPageState extends State<GalleryPage> {
       ),
     );
 
-    return CupertinoPageScaffold(child: body);
+    return EhPageScaffold(child: body);
   }
 }
 

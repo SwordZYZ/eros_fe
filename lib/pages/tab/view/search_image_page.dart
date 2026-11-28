@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:blur/blur.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -30,7 +31,7 @@ class SearchImagePage extends GetView<SearchImageController> {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
+    return EhPageScaffold(
       navigationBar: const CupertinoNavigationBar(
         middle: Text('Search image'),
       ),

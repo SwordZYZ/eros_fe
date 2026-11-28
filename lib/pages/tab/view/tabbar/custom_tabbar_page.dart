@@ -5,8 +5,8 @@ import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_sublist_controller.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_tabbar_controller.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
-import 'package:eros_fe/widget/cupertino/split_left_scroll_scope.dart';
 import 'package:flutter/cupertino.dart' hide CupertinoTabBar;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -43,13 +43,9 @@ class _CustomTabbarListState extends State<CustomTabbarList> {
       final Widget scrollView =
           buildNestedScrollView(context, hideTopBarOnScroll);
 
-      return SplitLeftScrollScope.pageScaffold(
-        context,
-        isolateStatusBar: Global.isIPad,
+      return EhPageScaffold(
         child: SizeCacheWidget(child: scrollView),
       );
-
-      // return CupertinoPageScaffold(child: scrollView);
     });
   }
 

@@ -1,12 +1,10 @@
-import 'package:html/parser.dart' as html;
-import 'package:eros_fe/route/right_pane_navigator.dart';
-import 'package:eros_fe/pages/gallery/view/comment_page.dart';
-import 'package:eros_fe/common/controller/avatar_controller.dart';
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:eros_fe/common/controller/avatar_controller.dart';
 import 'package:eros_fe/common/controller/block_controller.dart';
+import 'package:eros_fe/common/controller/download_controller.dart';
 import 'package:eros_fe/common/controller/gallerycache_controller.dart';
 import 'package:eros_fe/common/controller/history_controller.dart';
 import 'package:eros_fe/common/controller/localfav_controller.dart';
@@ -18,31 +16,38 @@ import 'package:eros_fe/main.dart' as app;
 import 'package:eros_fe/pages/gallery/controller/comment_controller.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_page_state.dart';
 import 'package:eros_fe/pages/gallery/gallery_repository.dart';
+import 'package:eros_fe/pages/gallery/view/comment_page.dart';
 import 'package:eros_fe/pages/gallery/view/gallery_widget.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/gallery_page.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/slivers.dart';
 import 'package:eros_fe/pages/item/gallery_item.dart';
+import 'package:eros_fe/pages/tab/controller/download_view_controller.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_sublist_controller.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_tabbar_controller.dart';
 import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
 import 'package:eros_fe/pages/tab/controller/toplist_controller.dart';
+import 'package:eros_fe/pages/tab/view/download_page.dart';
 import 'package:eros_fe/pages/tab/view/empty.dart';
 import 'package:eros_fe/pages/tab/view/history_page.dart';
 import 'package:eros_fe/pages/tab/view/home_page_large.dart';
+import 'package:eros_fe/pages/tab/view/quick_search_page.dart';
 import 'package:eros_fe/pages/tab/view/resizable_split_view.dart';
 import 'package:eros_fe/pages/tab/view/search_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_profile_setting_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_profiles_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_tabbar_page.dart';
-import 'package:eros_fe/widget/link_scroll_bar.dart';
+import 'package:eros_fe/route/right_pane_navigator.dart';
+import 'package:eros_fe/store/db/entity/gallery_task.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/link_scroll_bar.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:get/get.dart';
+import 'package:html/parser.dart' as html;
 import 'package:integration_test/integration_test.dart';
 
 import '../tool/fixtures/ios_mlkit_images.dart';
@@ -780,6 +785,13 @@ void main() {
           'single gallery',
           destination: L10n.current.tab_gallery,
         );
+        final galleryTab = find.descendant(
+          of: find.byType(CupertinoTabBar),
+          matching: find.text(L10n.current.tab_gallery),
+        );
+        await tester.tap(galleryTab.hitTestable());
+        await settleNavigation();
+        expect(location().pixels, closeTo(0, 1), reason: 'explicit tab top');
       }
       for (final type
           in _labelOrigins
@@ -825,6 +837,66 @@ void main() {
                 ? Get.find<TopListViewController>().getTopListTitle
                 : L10n.current.tab_favorite,
           );
+        }
+      }
+      if (!_labelOrigins) {
+        Future<void> checkListStatusBar(Finder page, String label) async {
+          final scrollable = find.descendant(
+            of: page,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            ),
+          ).hitTestable();
+          final position = tester.state<ScrollableState>(scrollable).position;
+          position.jumpTo(400);
+          await settleNavigation();
+          expect(position.pixels, closeTo(400, 1), reason: label);
+          await sendStatusBarTap();
+          await settleNavigation();
+          expect(position.pixels, closeTo(400, 1), reason: label);
+          debugPrint('N3_STATUS_BAR $label offset=${position.pixels}');
+        }
+
+        final quickSearches = Get.find<QuickSearchController>().searchTextList;
+        final previousSearches = quickSearches.toList();
+        quickSearches.assignAll(List.generate(40, (i) => 'Fixture search $i'));
+        addTearDown(() => quickSearches.assignAll(previousSearches));
+        const quickSearchNavigator = _returnCase == 'split'
+            ? RightPaneNavigator.navigatorId
+            : null;
+        unawaited(Get.toNamed(EHRoutes.quickSearch, id: quickSearchNavigator));
+        await settleNavigation();
+        await checkListStatusBar(find.byType(QuickSearchListPage), 'quick search');
+        Get.back(id: quickSearchNavigator);
+        await settleNavigation();
+
+        if (_returnCase == 'single') {
+          final tasks = Get.find<DownloadController>().dState.galleryTaskMap;
+          final previousTasks = Map.of(tasks);
+          addTearDown(() => tasks.assignAll(previousTasks));
+          tasks.assignAll({
+            for (final (i, item) in items.indexed)
+              int.parse(item.gid!): GalleryTask(
+                gid: int.parse(item.gid!),
+                token: item.token!,
+                title: 'Fixture download $i',
+                dirPath: null,
+                fileCount: 1,
+                addTime: i,
+              ),
+          });
+          final downloads = Get.find<DownloadViewController>();
+          final previousType = downloads.viewType;
+          addTearDown(() => downloads.viewType = previousType);
+          downloads.viewType = DownloadType.gallery;
+          final downloadTab = find.descendant(
+            of: find.byType(CupertinoTabBar),
+            matching: find.text(L10n.current.tab_download),
+          );
+          await tester.tap(downloadTab.hitTestable());
+          await settleNavigation();
+          await checkListStatusBar(find.byType(DownloadGalleryView), 'downloads');
         }
       }
       expect(failures, isEmpty);

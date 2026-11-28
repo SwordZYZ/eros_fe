@@ -6,8 +6,8 @@ import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/tab/controller/favorite/favorite_tabbar_controller.dart';
 import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
-import 'package:eros_fe/widget/cupertino/split_left_scroll_scope.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -49,9 +49,7 @@ class _FavoriteTabTabBarPageState extends State<FavoriteTabTabBarPage> {
       final scrollView =
           buildNestedScrollView(headerMaxHeight, hideTopBarOnScroll);
 
-      return SplitLeftScrollScope.pageScaffold(
-        context,
-        isolateStatusBar: Global.isIPad,
+      return EhPageScaffold(
         // navigationBar: navigationBar,
         child: SizeCacheWidget(child: scrollView),
       );

@@ -1,5 +1,4 @@
 import 'package:eros_fe/common/controller/history_controller.dart';
-import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/pages/tab/controller/history_view_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
@@ -8,9 +7,9 @@ import 'package:eros_fe/utils/cust_lib/persistent_header_builder.dart';
 import 'package:eros_fe/utils/cust_lib/sliver/sliver_persistent_header.dart';
 import 'package:eros_fe/utils/logger.dart';
 import 'package:eros_fe/route/back_destination_title.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:eros_fe/widget/refresh.dart';
-import 'package:eros_fe/widget/cupertino/split_left_scroll_scope.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -141,9 +140,7 @@ class _HistoryTabState extends State<HistoryTab> {
       ],
     );
 
-    return SplitLeftScrollScope.pageScaffold(
-      context,
-      isolateStatusBar: Global.isIPad,
+    return EhPageScaffold(
       child: SizeCacheWidget(child: customScrollView),
     );
   }

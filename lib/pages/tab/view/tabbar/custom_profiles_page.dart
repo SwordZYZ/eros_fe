@@ -1,6 +1,7 @@
 import 'package:eros_fe/common/controller/webdav_controller.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_tabbar_controller.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -109,7 +110,7 @@ class CustomProfilesPage extends GetView<CustomTabbarController> {
         controller.reorderable = false;
         return true;
       },
-      child: CupertinoPageScaffold(
+      child: EhPageScaffold(
         backgroundColor: CupertinoColors.systemGroupedBackground,
         navigationBar: CupertinoNavigationBar(
           middle: Text(L10n.of(context).group),

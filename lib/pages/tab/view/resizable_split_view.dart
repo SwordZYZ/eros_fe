@@ -1,3 +1,4 @@
+import 'package:eros_fe/route/navigation_region.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
@@ -39,6 +40,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
 
   @override
   Widget build(BuildContext context) {
+    final isIPad = NavigationRegionScope.maybeOf(context)?.isIPad ?? false;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -72,7 +74,15 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
                       excluding: compactEditor,
                       child: IgnorePointer(
                         ignoring: compactEditor,
-                        child: ClipRect(child: widget.left),
+                        child: ClipRect(
+                          child: NavigationRegionScope(
+                            region: widget.split
+                                ? NavigationRegion.left
+                                : NavigationRegion.single,
+                            isIPad: isIPad,
+                            child: widget.left,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -92,7 +102,15 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
                       enabled: rightVisible,
                       child: ExcludeFocus(
                         excluding: !rightVisible,
-                        child: ClipRect(child: widget.right),
+                        child: ClipRect(
+                          child: NavigationRegionScope(
+                            region: widget.split
+                                ? NavigationRegion.right
+                                : NavigationRegion.single,
+                            isIPad: isIPad,
+                            child: widget.right,
+                          ),
+                        ),
                       ),
                     ),
                   ),

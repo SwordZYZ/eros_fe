@@ -8,6 +8,7 @@ import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/index.dart';
+import 'package:eros_fe/route/navigation_region.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:eros_fe/widget/system_ui_overlay.dart';
 import 'package:flutter/cupertino.dart';
@@ -198,11 +199,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           builder: SystemUIOverlay.init(
             builder: FlutterSmartDialog.init(
               styleBuilder: (child) {
-                if (GetPlatform.isDesktop) {
-                  return Desktop(child: child);
-                } else {
-                  return child;
-                }
+                return NavigationRegionScope(
+                  region: NavigationRegion.single,
+                  isIPad: Global.isIPad,
+                  child: GetPlatform.isDesktop ? Desktop(child: child) : child,
+                );
               },
             ),
           ),
