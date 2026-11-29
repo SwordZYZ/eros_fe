@@ -13,6 +13,7 @@ import 'package:eros_fe/pages/image_view/view/view_page.dart';
 import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/route/first_observer.dart';
+import 'package:eros_fe/route/left_pane_navigator.dart';
 import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
@@ -97,7 +98,7 @@ class NavigatorUtil {
 
     await Get.toNamed(
       EHRoutes.search,
-      id: isLayoutLarge ? 1 : null,
+      id: LeftPaneNavigator.visibleId,
     );
 
     Get.find<ControllerTagService>().popSearchPageCtrl();

@@ -12,6 +12,7 @@ import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
 import 'package:eros_fe/pages/tab/controller/toplist_controller.dart';
+import 'package:eros_fe/route/left_pane_navigator.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -247,6 +248,15 @@ class DefaultTabViewController extends TabViewController {
   final CustomPopupMenuController customPopupMenuController =
       CustomPopupMenuController();
 
+  void _openMenuPage(String route) {
+    final staysInLeftPane =
+        route == EHRoutes.history || route == EHRoutes.download;
+    Get.toNamed(
+      route,
+      id: isLayoutLarge || staysInLeftPane ? LeftPaneNavigator.visibleId : null,
+    );
+  }
+
   Widget get popupMenu {
     final List<Widget> _menu = <Widget>[];
     for (final MapEntry<String, bool> elem
@@ -258,10 +268,7 @@ class DefaultTabViewController extends TabViewController {
             onTap: () {
               // vibrateUtil.light();
               customPopupMenuController.hideMenu();
-              Get.toNamed(
-                elem.key,
-                id: isLayoutLarge ? 1 : null,
-              );
+              _openMenuPage(elem.key);
             },
             child: Container(
               padding:
@@ -318,10 +325,7 @@ class DefaultTabViewController extends TabViewController {
           size: 20,
         ),
         onPressed: () {
-          Get.toNamed(
-            tabFlag,
-            id: isLayoutLarge ? 1 : null,
-          );
+          _openMenuPage(tabFlag);
         });
   }
 

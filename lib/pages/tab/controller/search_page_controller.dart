@@ -4,7 +4,6 @@ import 'package:eros_fe/common/controller/quicksearch_controller.dart';
 import 'package:eros_fe/common/controller/tag_trans_controller.dart';
 import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/controller_tag_service.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
 import 'package:eros_fe/const/const.dart';
 import 'package:eros_fe/generated/l10n.dart';
@@ -318,13 +317,12 @@ class SearchPageController extends DefaultTabViewController {
   }
 
   /// 打开快速搜索列表
-  Future<void> quickSearchList() async {
-    final text = await Get.toNamed(
+  Future<void> quickSearchList(BuildContext context) async {
+    final text = await Navigator.of(context).pushNamed<Object?>(
       EHRoutes.quickSearch,
-      id: isLayoutLarge ? 2 : null,
     );
 
-    if (text == null) {
+    if (!context.mounted || text is! String) {
       return;
     }
     searchTextController.value = TextEditingValue(
@@ -337,7 +335,7 @@ class SearchPageController extends DefaultTabViewController {
       ),
     );
 
-    FocusScope.of(Get.context!).requestFocus(searchFocusNode);
+    FocusScope.of(context).requestFocus(searchFocusNode);
   }
 
   /// tag搜索结果上屏

@@ -3,13 +3,18 @@ import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/models/download_archiver_task_info.dart';
 import 'package:eros_fe/pages/item/download_archiver_item.dart';
 import 'package:eros_fe/pages/item/download_gallery_item.dart';
+import 'package:eros_fe/pages/tab/comm.dart';
 import 'package:eros_fe/pages/tab/controller/download_view_controller.dart';
+import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
+import 'package:eros_fe/route/routes.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
 import 'package:eros_fe/utils/logger.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/scroll_to_top_title.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 
@@ -24,7 +29,9 @@ const Border _kDefaultNavBarBorder = Border(
 );
 
 class DownloadTab extends StatefulWidget {
-  const DownloadTab({super.key});
+  const DownloadTab({super.key, this.inHomeTab = false});
+
+  final bool inHomeTab;
 
   @override
   State<DownloadTab> createState() => _DownloadTabState();
@@ -32,52 +39,143 @@ class DownloadTab extends StatefulWidget {
 
 class _DownloadTabState extends State<DownloadTab> {
   final DownloadViewController controller = Get.find();
-  late PageController pageController;
+  final _tabActions = EhTabController();
+  final _listControllers = {
+    for (final type in DownloadType.values) type: ScrollController(),
+  };
+  late DownloadType _selectedType;
+  late final PageController _pageController;
+  ({int pointer, Offset origin, DownloadType type})? _segmentTap;
 
-  int get currIndex => controller.pageList.indexOf(controller.viewType);
+  ScrollController get _activeListController => _listControllers[_selectedType]!;
 
   @override
   void initState() {
     super.initState();
-    pageController = PageController(initialPage: currIndex);
+    _selectedType = controller.viewType;
+    _pageController = PageController(
+      initialPage: controller.pageList.indexOf(_selectedType),
+    );
+    if (widget.inHomeTab) {
+      _tabActions.scrollToTopCall = _scrollActiveListToTop;
+      _tabActions.scrollToTopRefreshCall = _scrollActiveListToTop;
+      tabPages.scrollControllerMap[EHRoutes.download] = _tabActions;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (tabPages.scrollControllerMap[EHRoutes.download] == _tabActions) {
+      tabPages.scrollControllerMap.remove(EHRoutes.download);
+    }
+    _tabActions.dispose();
+    _pageController.dispose();
+    for (final scrollController in _listControllers.values) {
+      scrollController.dispose();
+    }
+    super.dispose();
+  }
+
+  void _scrollActiveListToTop() => scrollToTop(_activeListController);
+
+  void _selectSegment(DownloadType? type) {
+    if (type == null) {
+      return;
+    }
+    if (type == _selectedType) {
+      _scrollActiveListToTop();
+      return;
+    }
+    _pageController.animateToPage(
+      controller.pageList.indexOf(type),
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.ease,
+    );
+  }
+
+  bool _isOverSelectedSegment(BuildContext context, Offset point) {
+    final size = context.size!;
+    final isFirst = (point.dx < size.width / 2) ==
+        (Directionality.of(context) == TextDirection.ltr);
+    return (Offset.zero & size).contains(point) &&
+        isFirst == (_selectedType == DownloadType.gallery);
+  }
+
+  Widget _buildSegments(BuildContext context) {
+    final labels = L10n.of(context);
+
+    // The Cupertino control handles switching and dragging. Observe taps on
+    // the selected segment, which only reports a selection through semantics.
+    return Listener(
+      onPointerDown: (event) {
+        if (event.buttons == kPrimaryButton &&
+            _segmentTap == null &&
+            _isOverSelectedSegment(context, event.localPosition)) {
+          _segmentTap = (
+            pointer: event.pointer,
+            origin: event.position,
+            type: _selectedType,
+          );
+        } else {
+          _segmentTap = null;
+        }
+      },
+      onPointerMove: (event) {
+        final tap = _segmentTap;
+        final slop = computeHitSlop(
+          event.kind,
+          MediaQuery.gestureSettingsOf(context),
+        );
+        if (tap != null &&
+            tap.pointer == event.pointer &&
+            (event.position - tap.origin).distance > slop) {
+          _segmentTap = null;
+        }
+      },
+      onPointerCancel: (event) {
+        if (_segmentTap?.pointer == event.pointer) {
+          _segmentTap = null;
+        }
+      },
+      onPointerUp: (event) {
+        final tap = _segmentTap;
+        if (tap == null || tap.pointer != event.pointer) {
+          return;
+        }
+        _segmentTap = null;
+        if (tap.type == _selectedType &&
+            _isOverSelectedSegment(context, event.localPosition)) {
+          _scrollActiveListToTop();
+        }
+      },
+      child: CupertinoSlidingSegmentedControl<DownloadType>(
+        children: <DownloadType, Widget>{
+          DownloadType.gallery: Text(
+            labels.tab_gallery,
+            style: const TextStyle(fontSize: 14),
+          ).marginSymmetric(horizontal: 6),
+          DownloadType.archiver: Text(
+            labels.p_Archiver,
+            style: const TextStyle(fontSize: 14),
+          ).marginSymmetric(horizontal: 6),
+        },
+        groupValue: _selectedType,
+        onValueChanged: _selectSegment,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final String _title = L10n.of(context).tab_download;
-
-    final viewList = [
-      const DownloadGalleryView(),
-      const DownloadArchiverView(),
-    ];
-
-    final middle = GetPlatform.isMobile
-        ? CupertinoSlidingSegmentedControl<DownloadType>(
-            children: <DownloadType, Widget>{
-              DownloadType.gallery: Text(
-                L10n.of(context).tab_gallery,
-                style: const TextStyle(fontSize: 14),
-              ).marginSymmetric(horizontal: 6),
-              DownloadType.archiver: Text(
-                L10n.of(context).p_Archiver,
-                style: const TextStyle(fontSize: 14),
-              ).marginSymmetric(horizontal: 6),
-            },
-            groupValue: controller.viewType,
-            onValueChanged: (DownloadType? value) {
-              final toIndex =
-                  controller.pageList.indexOf(value ?? DownloadType.gallery);
-              pageController.animateToPage(toIndex,
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.ease);
-            },
-          )
-        : Text(L10n.of(context).download);
-
-    return EhPageScaffold(
+    final scaffold = EhPageScaffold(
       navigationBar: CupertinoNavigationBar(
         padding: const EdgeInsetsDirectional.only(end: 16),
-        middle: middle,
+        middle: GetPlatform.isMobile
+            ? Builder(builder: _buildSegments)
+            : ScrollToTopTitle(
+                controller: _activeListController,
+                child: Text(L10n.of(context).download),
+              ),
         trailing: !kReleaseMode
             ? Row(
                 mainAxisSize: MainAxisSize.min,
@@ -97,14 +195,25 @@ class _DownloadTabState extends State<DownloadTab> {
             : null,
       ).withWindowAwareBackButton(),
       child: PageView(
-        controller: pageController,
-        children: viewList,
+        controller: _pageController,
+        children: [
+          DownloadGalleryView(
+            scrollController: _listControllers[DownloadType.gallery]!,
+          ),
+          DownloadArchiverView(
+            scrollController: _listControllers[DownloadType.archiver]!,
+          ),
+        ],
         onPageChanged: (index) {
-          setState(() {
-            controller.viewType = controller.pageList[index];
-          });
+          final type = controller.pageList[index];
+          setState(() => _selectedType = type);
+          controller.viewType = type;
         },
       ),
+    );
+    return PrimaryScrollController(
+      controller: _activeListController,
+      child: scaffold,
     );
   }
 
@@ -167,7 +276,9 @@ class _DownloadTabState extends State<DownloadTab> {
 }
 
 class DownloadArchiverView extends StatefulWidget {
-  const DownloadArchiverView({super.key});
+  const DownloadArchiverView({super.key, required this.scrollController});
+
+  final ScrollController scrollController;
 
   @override
   State<DownloadArchiverView> createState() => _DownloadArchiverViewState();
@@ -185,6 +296,7 @@ class _DownloadArchiverViewState extends State<DownloadArchiverView>
       bottom: false,
       child: AnimatedList(
         key: controller.animatedArchiverListKey,
+        controller: widget.scrollController,
         padding: EdgeInsets.only(
           top: context.mediaQueryPadding.top,
           bottom: context.mediaQueryPadding.bottom,
@@ -200,7 +312,9 @@ class _DownloadArchiverViewState extends State<DownloadArchiverView>
 }
 
 class DownloadGalleryView extends StatefulWidget {
-  const DownloadGalleryView({super.key});
+  const DownloadGalleryView({super.key, required this.scrollController});
+
+  final ScrollController scrollController;
 
   @override
   State<DownloadGalleryView> createState() => _DownloadGalleryViewState();
@@ -228,6 +342,7 @@ class _DownloadGalleryViewState extends State<DownloadGalleryView>
         bottom: false,
         child: AnimatedList(
           key: controller.animatedGalleryListKey,
+          controller: widget.scrollController,
           padding: EdgeInsets.only(
             top: context.mediaQueryPadding.top,
             bottom: context.mediaQueryPadding.bottom,

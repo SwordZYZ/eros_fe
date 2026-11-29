@@ -1,6 +1,7 @@
 import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/route/app_pages.dart';
 import 'package:eros_fe/route/first_observer.dart';
+import 'package:eros_fe/route/left_pane_navigator.dart';
 import 'package:eros_fe/route/main_observer.dart';
 import 'package:eros_fe/route/routes.dart';
 import 'package:eros_fe/route/right_pane_navigator.dart';
@@ -46,7 +47,7 @@ class _TabHomeLargeState extends State<TabHomeLarge> {
     final LayoutServices layoutServices = Get.find();
     final mainNavigatorObserver = MainNavigatorObserver();
     final left = Navigator(
-      key: Get.nestedKey(1),
+      key: Get.nestedKey(LeftPaneNavigator.navigatorId),
       observers: [
         FirstNavigatorObserver(),
         if (mainNavigatorObserver.navigator == null) mainNavigatorObserver,

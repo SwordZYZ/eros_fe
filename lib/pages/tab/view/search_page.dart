@@ -12,6 +12,7 @@ import 'package:eros_fe/pages/tab/view/gallery_base.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/route/back_destination_title.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/scroll_to_top_title.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:extended_sliver/extended_sliver.dart';
 import 'package:flutter/cupertino.dart';
@@ -142,11 +143,14 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
     BackDestinationTitle.register(context, controller.placeholderText);
     final backLabel = NavigationBackLabel.of(context);
     final leading = NavigationBackLabel.longTitleButton(backLabel);
-    final title = Obx(
-      () => Text(
-        controller.placeholderText,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+    final title = ScrollToTopTitle(
+      controller: PrimaryScrollController.maybeOf(context),
+      child: Obx(
+        () => Text(
+          controller.placeholderText,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
     final trailing = _buildTrailing(
@@ -289,6 +293,7 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
 
   Widget _buildSearchResult(BuildContext context) {
     return CustomScrollView(
+      primary: true,
       // cacheExtent: context.height * 2,
       slivers: <Widget>[
         // todo android上会有一次删除多个字符的问题
@@ -1135,7 +1140,7 @@ class SearchTextFieldIn extends StatelessWidget {
                       ).paddingSymmetric(horizontal: 6),
                     ),
                   GestureDetector(
-                    onTap: controller.quickSearchList,
+                    onTap: () => controller.quickSearchList(context),
                     child: FaIcon(
                       FontAwesomeIcons.listUl,
                       size: 18.0,

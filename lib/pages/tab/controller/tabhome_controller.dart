@@ -25,7 +25,7 @@ class TabPages {
         EHRoutes.toplist: const ToplistTab(),
         // EHRoutes.toplist: const ToplistTabDebug(),
         EHRoutes.history: const HistoryTab(),
-        EHRoutes.download: const DownloadTab(),
+        EHRoutes.download: const DownloadTab(inHomeTab: true),
         EHRoutes.setting: const SettingTab(),
       };
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:eros_fe/common/controller/archiver_download_controller.dart';
 import 'package:eros_fe/common/controller/avatar_controller.dart';
 import 'package:eros_fe/common/controller/block_controller.dart';
 import 'package:eros_fe/common/controller/download_controller.dart';
@@ -37,8 +38,10 @@ import 'package:eros_fe/pages/tab/view/search_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_profile_setting_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_profiles_page.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/custom_tabbar_page.dart';
+import 'package:eros_fe/route/left_pane_navigator.dart';
 import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
+import 'package:eros_fe/widget/cupertino/scroll_to_top_title.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:eros_fe/widget/link_scroll_bar.dart';
 import 'package:flutter/cupertino.dart';
@@ -255,7 +258,7 @@ void main() {
       GetInstance().markAsDirty<AvatarController>();
       Get.put<AvatarController>(_OfflineAvatar(), permanent: true);
     }
-    if (_returnCase.isNotEmpty) {
+    if (_returnCase.isNotEmpty || _phoneLandscapeTitles) {
       GetInstance().markAsDirty<QuickSearchController>();
       Get.put<QuickSearchController>(_OfflineQuickSearch(), permanent: true);
     }
@@ -441,6 +444,28 @@ void main() {
       );
     }
 
+    ScrollPosition listPosition(Finder page, Type listType) {
+      final view = find.descendant(of: page, matching: find.byType(listType));
+      final scrollable = find.descendant(
+        of: view,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      ).hitTestable();
+      return tester.state<ScrollableState>(scrollable.first).position;
+    }
+
+    Future<void> tapTitleToTop(Finder page, ScrollPosition position) async {
+      expect(position.pixels, greaterThan(position.minScrollExtent));
+      await tester.tap(find.descendant(
+        of: page,
+        matching: find.byType(ScrollToTopTitle),
+      ).hitTestable());
+      await settleNavigation();
+      expect(position.pixels, closeTo(position.minScrollExtent, 1));
+    }
+
     final split = find.byKey(ResizableSplitView.handleKey);
     if (_blockedPagination) {
       final fixture =
@@ -493,6 +518,58 @@ void main() {
       settings.showGallerySubtitle = true;
       await waitForDetail(requireActions: false);
       expect(tester.element(gallery), same(openedDetail));
+
+      Get.back<void>();
+      await settleNavigation();
+      expect(gallery, findsNothing);
+
+      // The landscape detail fixture is separate from search with a keyboard.
+      tester.view.resetPhysicalSize();
+      tester.view.padding = FakeViewPadding(
+        top: 24 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetPadding);
+      final searches = Get.find<QuickSearchController>().searchTextList;
+      final previousSearches = searches.toList();
+      addTearDown(() => searches.assignAll(previousSearches));
+      searches.assignAll(List.generate(40, (i) => 'Fixture search $i'));
+      unawaited(NavigatorUtil.goSearchPage());
+      await settleNavigation();
+      final search = find.byType(GallerySearchPage);
+      final searchController = Get.find<SearchPageController>(
+        tag: searchPageCtrlTag,
+      );
+      searchController.searchFocusNode.unfocus();
+      await settleNavigation();
+      await tester.tap(find.descendant(
+        of: search,
+        matching: find.byIcon(FontAwesomeIcons.listUl.data),
+      ).hitTestable());
+      await settleNavigation();
+      final quickSearch = find.byType(QuickSearchListPage);
+      expect(
+        ModalRoute.of(tester.element(quickSearch))?.navigator,
+        same(Get.key.currentState),
+      );
+      final position = listPosition(quickSearch, CustomScrollView);
+      position.jumpTo(400);
+      await settleNavigation();
+      await tapTitleToTop(quickSearch, position);
+      position.jumpTo(400);
+      await settleNavigation();
+      expect(position.pixels, closeTo(400, 1));
+      await sendStatusBarTap();
+      await settleNavigation();
+      expect(position.pixels, closeTo(0, 1));
+      await tester.tap(find.descendant(
+        of: quickSearch,
+        matching: find.byKey(const ValueKey('Fixture search 0')),
+      ).hitTestable());
+      await settleNavigation();
+      expect(quickSearch, findsNothing);
+      expect(search.hitTestable(), findsOneWidget);
+      expect(searchController.searchTextController.text, 'Fixture search 0 ');
+      debugPrint('N3_EXPLICIT_TOP iPhone quick search title, status bar and selection');
       expect(tester.takeException(), isNull);
       return;
     }
@@ -658,11 +735,64 @@ void main() {
       expect(split, _returnCase == 'split' ? findsOneWidget : findsNothing);
       final failures = <String>[];
 
+      Future<void> checkMenuPageResize(
+        Finder page,
+        ScrollPosition position,
+        String label,
+      ) async {
+        final element = tester.element(page);
+        final route = ModalRoute.of(element)!;
+        expect(route.navigator, same(Get.nestedKey(1)?.currentState));
+        final narrow = tester.view.physicalSize;
+        final narrowWidth = tester.getSize(page).width;
+        final initialOffset = position.pixels;
+        expect(initialOffset, greaterThan(0));
+        try {
+          tester.view.physicalSize =
+              const Size(1030, 800) * tester.view.devicePixelRatio;
+          await settleNavigation();
+          expect(split, findsOneWidget);
+          expect(find.byType(EmptyPage), findsOneWidget);
+          expect(tester.element(page), same(element));
+          expect(ModalRoute.of(tester.element(page)), same(route));
+          expect(
+            tester.getTopRight(page).dx,
+            lessThanOrEqualTo(tester.getTopLeft(split).dx + 1),
+          );
+          expect(position.pixels, closeTo(initialOffset, 1));
+          await sendStatusBarTap();
+          await settleNavigation();
+          expect(position.pixels, closeTo(initialOffset, 1));
+        } finally {
+          tester.view.physicalSize = narrow;
+          await settleNavigation();
+        }
+        expect(split, findsNothing);
+        expect(tester.element(page), same(element));
+        expect(tester.getSize(page).width, closeTo(narrowWidth, 1));
+        expect(position.pixels, closeTo(initialOffset, 1));
+        debugPrint('N3_MENU_RESIZE $label offset=${position.pixels}');
+      }
+
+      Future<void> openSingleHiddenTab(String route) async {
+        Get.find<TabHomeController>().tabMap.assignAll({
+          for (final tab in kTabNameList) tab: tab != route,
+        });
+        await settleNavigation();
+        final icon = tabPages.iconDatas[route]!.data;
+        final button = find.byWidgetPredicate(
+          (widget) => widget is FaIcon && widget.icon == icon,
+        ).hitTestable();
+        expect(button, findsOneWidget);
+        await tester.tap(button);
+        await settleNavigation();
+      }
+
       Future<void> checkDetailReturn(
         String name, {
         bool viaLink = false,
         String? destination,
-        NavigatorState? sourceNavigator,
+        NavigatorState? detailNavigator,
       }) async {
         await tester.drag(
           cardFinder(visibleCards().last),
@@ -677,12 +807,11 @@ void main() {
             (visible.last.widget as GalleryItemWidget).galleryProvider.gid;
         await tester.tap(cardFinder(visible.first));
         await waitForDetail();
-        if (sourceNavigator != null) {
+        if (detailNavigator != null) {
           expect(
             ModalRoute.of(tester.element(gallery))?.navigator,
-            same(sourceNavigator),
+            same(detailNavigator),
           );
-          expect(RightPaneNavigator.pages, isEmpty);
         }
         if (destination != null) {
           expect(
@@ -757,28 +886,42 @@ void main() {
         final history = find.byType(HistoryTab);
         expect(history, findsOneWidget);
         final historyRoute = ModalRoute.of(tester.element(history))!;
-        expect(historyRoute.navigator, same(Get.key.currentState));
+        final historyPosition = listPosition(history, CustomScrollView);
+        historyPosition.jumpTo(400);
+        await settleNavigation();
+        await checkMenuPageResize(history, historyPosition, 'history from More');
         await checkDetailReturn(
           'single history menu',
           destination: historyLabel,
-          sourceNavigator: historyRoute.navigator,
+          detailNavigator: Get.nestedKey(RightPaneNavigator.navigatorId)
+              ?.currentState,
         );
+        expect(RightPaneNavigator.pages, isEmpty);
         expect(ModalRoute.of(tester.element(history)), same(historyRoute));
         expect(historyRoute.isCurrent, isTrue);
+
+        Future<void> closeHistory() async {
+          final position = listPosition(history, CustomScrollView);
+          position.jumpTo(0);
+          await settleNavigation();
+          final historyBack = find.descendant(
+            of: history,
+            matching: navigationBackButtons,
+          );
+          await tester.tap(historyBack.hitTestable());
+          await settleNavigation();
+          expect(history, findsNothing);
+        }
+
+        await closeHistory();
+        await openSingleHiddenTab(EHRoutes.history);
+        final shortcutPosition = listPosition(history, CustomScrollView);
+        shortcutPosition.jumpTo(400);
+        await settleNavigation();
+        await checkMenuPageResize(history, shortcutPosition, 'history shortcut');
+        await closeHistory();
         tabMap.assignAll(previousTabs);
-        // Reveal the history toolbar before leaving the fixture route.
-        Scrollable.of(
-          visibleCards().first,
-          axis: Axis.vertical,
-        ).position.jumpTo(0);
         await settleNavigation();
-        final historyBack = find.descendant(
-          of: history,
-          matching: navigationBackButtons,
-        );
-        await tester.tap(historyBack.hitTestable());
-        await settleNavigation();
-        expect(history, findsNothing);
       }
       if (_returnCase == 'single') {
         await checkDetailReturn(
@@ -812,6 +955,90 @@ void main() {
           '$_returnCase ${type.name} search',
           viaLink: _returnCase == 'split' && type == SearchType.normal,
         );
+        await tapTitleToTop(search, listPosition(search, CustomScrollView));
+        if (type == SearchType.normal) {
+          const term = 'Fixture resize selection';
+          final searches = Get.find<QuickSearchController>().searchTextList;
+          final previousSearches = searches.toList();
+          final originalSize = tester.view.physicalSize;
+          const wasSplit = _returnCase == 'split';
+          const resizedWidth = wasSplit ? 540.0 : 1030.0;
+          final searchElement = tester.element(search);
+          final searchRoute = ModalRoute.of(searchElement)!;
+          final leftNavigator =
+              Get.nestedKey(LeftPaneNavigator.navigatorId)?.currentState;
+          expect(leftNavigator, isNotNull);
+          expect(searchRoute.navigator, same(leftNavigator));
+
+          final quickSearch = find.byType(QuickSearchListPage);
+          final quickSearchButton = find.descendant(
+            of: search,
+            matching: find.byIcon(FontAwesomeIcons.listUl.data),
+          ).hitTestable();
+
+          try {
+            searches.assignAll([
+              term,
+              for (var i = 0; i < 40; i++) 'Fixture resize search $i',
+            ]);
+            await tester.tap(quickSearchButton);
+            await settleNavigation();
+            final quickSearchRoute = ModalRoute.of(tester.element(quickSearch))!;
+            expect(quickSearchRoute.navigator, same(leftNavigator));
+            expect(RightPaneNavigator.pages, isEmpty);
+            final position = listPosition(quickSearch, CustomScrollView);
+            position.jumpTo(400);
+            await settleNavigation();
+
+            tester.view.physicalSize =
+                const Size(resizedWidth, 800) * tester.view.devicePixelRatio;
+            await settleNavigation();
+            expect(
+              ModalRoute.of(tester.element(quickSearch)),
+              same(quickSearchRoute),
+            );
+            expect(listPosition(quickSearch, CustomScrollView), same(position));
+            expect(position.pixels, closeTo(400, 1));
+            if (wasSplit) {
+              expect(split, findsNothing);
+              expect(tester.getSize(quickSearch).width, closeTo(resizedWidth, 1));
+            } else {
+              expect(split, findsOneWidget);
+              expect(find.byType(EmptyPage), findsOneWidget);
+              expect(
+                tester.getTopRight(quickSearch).dx,
+                lessThanOrEqualTo(tester.getTopLeft(split).dx + 1),
+              );
+            }
+
+            position.jumpTo(0);
+            await settleNavigation();
+            await tester.tap(find.descendant(
+              of: quickSearch,
+              matching: find.byKey(const ValueKey(term)),
+            ).hitTestable());
+            await settleNavigation();
+            expect(quickSearch, findsNothing);
+            expect(tester.element(search), same(searchElement));
+            expect(searchRoute.isCurrent, isTrue);
+            expect(RightPaneNavigator.pages, isEmpty);
+            expect(controller.searchTextController.text, '$term ');
+            expect(
+              controller.searchTextController.selection.baseOffset,
+              term.length + 1,
+            );
+            debugPrint(
+              'N3_QUICK_SEARCH_LEFT $_returnCase retained route and offset, '
+              'original search received term',
+            );
+          } finally {
+            tester.view.physicalSize = originalSize;
+            searches.assignAll(previousSearches);
+            await settleNavigation();
+          }
+          controller.searchFocusNode.unfocus();
+          await settleNavigation();
+        }
         final searchBack = find.descendant(
           of: search,
           matching: navigationBackButtons,
@@ -840,15 +1067,10 @@ void main() {
         }
       }
       if (!_labelOrigins) {
-        Future<void> checkListStatusBar(Finder page, String label) async {
-          final scrollable = find.descendant(
-            of: page,
-            matching: find.byWidgetPredicate(
-              (widget) => widget is Scrollable &&
-                  widget.axisDirection == AxisDirection.down,
-            ),
-          ).hitTestable();
-          final position = tester.state<ScrollableState>(scrollable).position;
+        Future<void> checkListStatusBar(
+          ScrollPosition position,
+          String label,
+        ) async {
           position.jumpTo(400);
           await settleNavigation();
           expect(position.pixels, closeTo(400, 1), reason: label);
@@ -867,7 +1089,10 @@ void main() {
             : null;
         unawaited(Get.toNamed(EHRoutes.quickSearch, id: quickSearchNavigator));
         await settleNavigation();
-        await checkListStatusBar(find.byType(QuickSearchListPage), 'quick search');
+        final quickSearch = find.byType(QuickSearchListPage);
+        final quickPosition = listPosition(quickSearch, CustomScrollView);
+        await checkListStatusBar(quickPosition, 'quick search');
+        await tapTitleToTop(quickSearch, quickPosition);
         Get.back(id: quickSearchNavigator);
         await settleNavigation();
 
@@ -886,17 +1111,126 @@ void main() {
                 addTime: i,
               ),
           });
+          final archives = Get.find<ArchiverDownloadController>().archiverTaskMap;
+          final previousArchives = Map.of(archives);
+          addTearDown(() => archives
+            ..clear()
+            ..addAll(previousArchives));
+          archives
+            ..clear()
+            ..addEntries([
+              for (var i = 0; i < 40; i++)
+                MapEntry(
+                  'fixture-archive-$i',
+                  DownloadArchiverTaskInfo(
+                    tag: 'fixture-archive-$i',
+                    title: 'Fixture archive $i',
+                  ),
+                ),
+            ]);
           final downloads = Get.find<DownloadViewController>();
           final previousType = downloads.viewType;
           addTearDown(() => downloads.viewType = previousType);
           downloads.viewType = DownloadType.gallery;
-          final downloadTab = find.descendant(
+          Finder bottomTab(String label) => find.descendant(
             of: find.byType(CupertinoTabBar),
-            matching: find.text(L10n.current.tab_download),
+            matching: find.text(label),
+          ).hitTestable();
+          final galleryDownloads = find.byType(DownloadGalleryView);
+          final segments = find.byType(
+            CupertinoSlidingSegmentedControl<DownloadType>,
           );
+          Finder segment(String label) => find.descendant(
+            of: segments,
+            matching: find.text(label),
+          ).hitTestable();
+          final gallerySegment = segment(L10n.current.tab_gallery);
+          final archiverSegment = segment(L10n.current.p_Archiver);
+          final downloadLabel = L10n.current.tab_download;
+
+          await tester.tap(bottomTab(L10n.current.tab_gallery));
+          await settleNavigation();
+          final tabMap = Get.find<TabHomeController>().tabMap;
+          final previousTabs = Map<String, bool>.of(tabMap);
+          addTearDown(() => tabMap.assignAll(previousTabs));
+          tabMap[EHRoutes.history] = false;
+          tabMap[EHRoutes.download] = false;
+          await settleNavigation();
+          await tester.tap(
+            find.byIcon(CupertinoIcons.ellipsis_circle).hitTestable(),
+          );
+          await settleNavigation();
+          await tester.tap(find.text(downloadLabel).hitTestable());
+          await settleNavigation();
+          final downloadPage = find.byType(DownloadTab);
+          final downloadBack = find.descendant(
+            of: downloadPage,
+            matching: navigationBackButtons,
+          ).hitTestable();
+          final menuPosition = listPosition(galleryDownloads, AnimatedList);
+          await checkListStatusBar(menuPosition, 'downloads from More');
+          await checkMenuPageResize(
+            downloadPage, menuPosition, 'downloads from More',
+          );
+          await tester.tap(gallerySegment);
+          await settleNavigation();
+          expect(menuPosition.pixels, closeTo(0, 1));
+          await tester.tap(downloadBack);
+          await settleNavigation();
+          expect(galleryDownloads, findsNothing);
+
+          await openSingleHiddenTab(EHRoutes.download);
+          final shortcutPosition = listPosition(galleryDownloads, AnimatedList);
+          shortcutPosition.jumpTo(400);
+          await settleNavigation();
+          await checkMenuPageResize(
+            downloadPage, shortcutPosition, 'downloads shortcut',
+          );
+          await tester.tap(downloadBack);
+          await settleNavigation();
+          expect(galleryDownloads, findsNothing);
+          tabMap.assignAll(previousTabs);
+          await settleNavigation();
+
+          final downloadTab = bottomTab(downloadLabel);
+          await tester.tap(downloadTab);
+          await settleNavigation();
+          final galleryPosition = listPosition(galleryDownloads, AnimatedList);
+          await checkListStatusBar(galleryPosition, 'downloads tab');
+          await tester.tap(gallerySegment);
+          await settleNavigation();
+          expect(galleryPosition.pixels, closeTo(0, 1));
+          expect(downloads.viewType, DownloadType.gallery);
+          galleryPosition.jumpTo(400);
+
+          await tester.tap(archiverSegment);
+          await settleNavigation();
+          expect(downloads.viewType, DownloadType.archiver);
+          final archivePosition = listPosition(
+            find.byType(DownloadArchiverView),
+            AnimatedList,
+          );
+          archivePosition.jumpTo(500);
+          await settleNavigation();
+          await tester.dragFrom(
+            tester.getCenter(archiverSegment),
+            tester.getCenter(gallerySegment) - tester.getCenter(archiverSegment),
+          );
+          await settleNavigation();
+          expect(downloads.viewType, DownloadType.gallery);
+          expect(galleryPosition.pixels, closeTo(400, 1));
           await tester.tap(downloadTab.hitTestable());
           await settleNavigation();
-          await checkListStatusBar(find.byType(DownloadGalleryView), 'downloads');
+          expect(galleryPosition.pixels, closeTo(0, 1));
+
+          await tester.tap(archiverSegment);
+          await settleNavigation();
+          expect(archivePosition.pixels, closeTo(500, 1));
+          await tester.tap(archiverSegment);
+          await settleNavigation();
+          expect(archivePosition.pixels, closeTo(0, 1));
+          expect(downloads.viewType, DownloadType.archiver);
+          debugPrint('N3_EXPLICIT_TOP downloads from More, segments and bottom tab');
         }
       }
       expect(failures, isEmpty);
@@ -1102,6 +1436,27 @@ void main() {
       await settleNavigation();
       expect(tester.state(comments), same(commentState));
       expect(link.hitTestable(), findsOneWidget);
+      final sourceComments = commentA.comments!;
+      final originalComment = sourceComments.single;
+      sourceComments.addAll([
+        for (var i = 0; i < 25; i++)
+          GalleryComment(
+            id: '${i + 10}',
+            name: 'Fixture user',
+            time: originalComment.time,
+            score: '5',
+            textList: ['Fixture comment $i'],
+            element: html.parseFragment('<div>Fixture comment $i</div>')
+                .children.single,
+          ),
+      ]);
+      await settleNavigation();
+      final commentPosition = listPosition(comments, CustomScrollView);
+      commentPosition.jumpTo(400);
+      await settleNavigation();
+      await tapTitleToTop(comments, commentPosition);
+      sourceComments.removeRange(1, sourceComments.length);
+      await settleNavigation();
       expect(
         find.text('Comment for gallery B', findRichText: true),
         findsNothing,

@@ -1,11 +1,11 @@
 import 'package:eros_fe/common/controller/quicksearch_controller.dart';
 import 'package:eros_fe/common/controller/tag_trans_controller.dart';
 import 'package:eros_fe/common/controller/webdav_controller.dart';
-import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/utils/import_export.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/scroll_to_top_title.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -28,7 +28,10 @@ class QuickSearchListPage extends StatelessWidget {
       backgroundColor: CupertinoColors.systemGroupedBackground,
       navigationBar: CupertinoNavigationBar(
         padding: const EdgeInsetsDirectional.only(end: 8),
-        middle: Text(L10n.of(context).quick_search),
+        middle: ScrollToTopTitle(
+          controller: PrimaryScrollController.maybeOf(context),
+          child: Text(L10n.of(context).quick_search),
+        ),
         trailing: Row(
           mainAxisAlignment: MainAxisAlignment.end,
           mainAxisSize: MainAxisSize.min,
@@ -67,7 +70,7 @@ class QuickSearchListPage extends StatelessWidget {
           ],
         ),
       ).withWindowAwareBackButton(),
-      child: CustomScrollView(slivers: [
+      child: CustomScrollView(primary: true, slivers: [
         SliverSafeArea(
           sliver: Obx(() {
             final List<String> _qSearchList =
@@ -242,10 +245,7 @@ class _QuickSearchListTile extends GetView<QuickSearchController> {
         trailing: const CupertinoListTileChevron(),
         onTap: () {
           if (autoSearch) {
-            Get.back<String>(
-              result: text,
-              id: isLayoutLarge ? 2 : null,
-            );
+            Navigator.of(context).pop<String>(text);
           }
         },
       ),
