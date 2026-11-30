@@ -7,8 +7,9 @@ import 'package:eros_fe/utils/cust_lib/persistent_header_builder.dart';
 import 'package:eros_fe/utils/cust_lib/sliver/sliver_persistent_header.dart';
 import 'package:eros_fe/utils/logger.dart';
 import 'package:eros_fe/route/back_destination_title.dart';
+import 'package:eros_fe/route/navigation_region.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
-import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:eros_fe/widget/refresh.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -46,12 +47,15 @@ class _HistoryTabState extends State<HistoryTab> {
     final String _title = L10n.of(context).tab_history;
     BackDestinationTitle.register(context, _title);
 
+    final usePilot = NavigationRegionScope.maybeOf(context)?.isIPad ?? false;
     bool isRefresh = false;
-    final navigationBar = CupertinoNavigationBar(
+    final navigationBar = WindowAwareToolbar(
+      enabled: usePilot,
+      useNavigationBackLabel: true,
       transitionBetweenRoutes: false,
       padding: const EdgeInsetsDirectional.only(end: 4),
-      leading: controller.getLeading(context),
-      middle: GestureDetector(
+      leading: controller.getLeading(context, applyWindowInset: !usePilot),
+      title: GestureDetector(
           onTap: () => controller.scrollToTop(context), child: Text(_title)),
       trailing: Row(
         mainAxisAlignment: MainAxisAlignment.end,
@@ -97,7 +101,7 @@ class _HistoryTabState extends State<HistoryTab> {
           ),
         ],
       ),
-    ).withWindowAwareBackButton();
+    );
     final Widget customScrollView = CustomScrollView(
       slivers: <Widget>[
         SliverFloatingPinnedPersistentHeader(
