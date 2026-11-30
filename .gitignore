@@ -72,3 +72,8 @@ fonts/NotoColorEmoji.ttf
 fonts/OpenMoji-Color.ttf
 
 .cursor
+
+# Local iOS builds, diagnostics and review artifacts
+/artifacts/
+/IPA/
+/MERGE_REVIEW_*.md

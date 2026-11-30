@@ -5,8 +5,32 @@
 - Xcode **27.2**，模拟器使用 **arm64 iOS 27.2**，真机验收使用 **iPadOS 27.2**。App 最低部署目标为 **iOS 15.6**。
 - Flutter **3.47.3** / Dart **3.13.3**。项目使用 CocoaPods **1.16.2**，由 `Gemfile.lock` 固定。
 - Xcode 和模拟器的版本配置见 [`tool/ios_toolchain.json`](../tool/ios_toolchain.json)。
-- 所有开发任务从仓库根目录调用 `scripts/ios_dev.sh`。`--help` 查看命令；输出默认写到 `artifacts/ios-dev/`，可用 `IOS_LOG_DIR` 指定独立目录。
+- 从仓库根目录调用 `scripts/ios_dev.sh` 准备依赖、构建 Flutter 候选包、运行冒烟和 CI。`--help` 查看命令；输出默认写到 `artifacts/ios-dev/`，可用 `IOS_LOG_DIR` 指定独立目录。原生调试按下一节选择 Xcode 命令行工具。
 - 同一 checkout 的准备、安装、构建、运行、冒烟和日志采集共用项目锁。不同 SDK 的构建按顺序执行。详情见 [构建锁](ios-build-lock.md)。
+
+## 原生调试优先使用 Xcode 命令行工具
+
+| 排查目标 | 首选入口 |
+| --- | --- |
+| Xcode 构建目标、SDK 或签名配置 | 用 `xcodebuild` 检查 `ios/Runner.xcworkspace` 的 `Runner` scheme，按需使用 `-showdestinations` 或 `-showBuildSettings`。已有 `.xcresult` 时，用 `xcrun xcresulttool` 读取构建或测试结果。 |
+| 模拟器设备、安装、启动及取证 | 用 `xcrun simctl` 列出运行时和设备，后续操作指定本轮设备的 UDID。需要查看系统日志或截图时，使用 `simctl spawn` 或 `simctl io`。 |
+| 真机连接、安装、启动、进程及崩溃报告 | 用 `xcrun devicectl` 查询设备与进程、安装和启动签名包、采集崩溃报告。需要原生断点或调用栈时使用 LLDB。 |
+| Dart 断点、VM Service 或热重载 | 用 `scripts/ios_dev.sh run --debug` 进入 Flutter 调试会话。 |
+
+设备或原生调试命令报错时，先用对应的 Xcode 命令直接复核，保存命令、退出码与原始输出，再判断是底层工具失败还是项目封装失败。Python 辅助脚本用于项目配置检查、构建锁或批量取证等需要项目逻辑的场景。直接运行会修改当前 checkout 构建状态的命令时，仍须遵守项目构建锁。命令行无法覆盖的交互或观察再使用图形界面。
+
+### 按需使用本机 Xcode 技能
+
+任务涉及下列场景时，先读取对应技能的 `SKILL.md`，按需查阅其中引用的资料。若当前会话的技能列表里找不到，可检查本机 `~/.codex/skills/<技能名>/SKILL.md`。本机未安装对应技能时，按手册里的 CLI 流程继续。
+
+| 场景 | 技能 |
+| --- | --- |
+| 设备上的截图、界面层级和触控验证 | `device-interaction`。设备发现、启动和取证仍优先用上节的 Xcode 命令。物理锁屏、系统分享和触控手感按手册由使用者操作。 |
+| 卡顿、CPU 或内存占用、Instruments 录制与分析 | `xctrace` |
+| iPad 分屏、Stage Manager 和原生窗口尺寸适配 | `app-resizability`。涉及 Flutter 布局时，按需结合 `dart-flutter` 的布局技能。 |
+| Xcode 编译器告警、静态分析或安全构建设置审查 | `audit-xcode-security-settings` |
+| 原生 XCTest、XCUIAutomation 或 Swift Testing | `modernize-tests` |
+| 原生 App Intents 或快捷指令集成 | `app-intents-specialist`。涉及 iOS 26／27 的新 API 或迁移时加读 `app-intents-whats-new-27`。 |
 
 ## 新 checkout 的首次准备
 
@@ -38,10 +62,14 @@ scripts/ios_dev.sh smoke --simulator auto
 ```bash
 xcodebuild -version
 xcrun simctl list runtimes
-python3 tool/ios_simulator.py --check
+xcrun simctl list devices
 ```
 
+需要核对项目选择器是否接受已安装运行时时，再执行 `python3 tool/ios_simulator.py --check`。
+
 ## 真机 Debug
+
+每次新构建用于安装到真机的 Debug 或 Profile 开发包，都必须登记到主 checkout 的 [IPA 版本记录](ios-ipa-version.md)。从 worktree 构建时，也读写主 checkout 的同一份记录。按 `AGENTS.md` 的共用 Build 序列规则，在构建前加锁预留新 Build 号并记录版本号、用途和源码来源。构建时显式传入预留值，例如在 `scripts/ios_dev.sh build ios` 中使用 `--build-name` 和 `--build-number`。构建后核对包内版本号与 Build 号，再写回结果；失败或取消也登记，已预留的号继续保留。已经构建的包重新安装或启动、热重载和热重启均沿用原编号。
 
 先用 USB 连接并解锁运行 iPadOS 27.2 的 iPad，启用 Developer Mode，在 Xcode 完成设备准备和 Apple 开发账号登录。签名构建使用开发者自己的 Apple 开发签名。
 
@@ -87,7 +115,7 @@ IOS_LOCK_WAIT=0 scripts/ios_dev.sh build ios --simulator --debug
 
 ## CLI 真机锁屏回归
 
-构建、安装、启动和取证优先使用 `ios_dev.sh`、`simctl` 和 `devicectl`。平时用 `flutter run` 做前台 Debug 和热重载。锁屏与解锁由使用者在 iPad 上操作，界面自动化可用于观察自动化命令覆盖不到的场景。开发链路验收只需确认启动、原进程恢复和证据采集。刷新、分享及复制的结果由对应业务用例单独验收。 [真机对照摘要](ios-lockscreen-validation.md)
+用 `ios_dev.sh` 准备依赖和构建候选包，真机安装、启动、进程检查和取证优先用 `xcrun devicectl`。平时用 `scripts/ios_dev.sh run --debug` 做 Dart 调试和热重载。锁屏与解锁由使用者在 iPad 上操作，界面自动化可用于观察命令行覆盖不到的场景。开发链路验收只需确认启动、原进程恢复和证据采集。刷新、分享及复制的结果由对应业务用例单独验收。 [真机对照摘要](ios-lockscreen-validation.md)
 
 ### 构建与启动
 
@@ -182,7 +210,9 @@ scripts/ios_dev.sh logs device "$IPAD_UDID" "$DEVELOPMENT_BUNDLE_ID"
 scripts/ios_dev.sh ci
 ```
 
-此命令串行执行宿主锁回归、公开配置准备、环境检查、生产入口模拟器 Debug 构建、集成冒烟启动及锁文件稳定性检查。失败立即停止，原退出码上抛；CI 没有 `continue-on-error`。
+日常 CI 串行执行宿主锁回归、公开配置准备、环境检查、模拟器集成冒烟构建与启动，以及锁文件稳定性检查。发行验证用 `scripts/ios_dev.sh ci --release`，在冒烟前额外构建一次使用生产入口的模拟器 Debug App。GitHub Actions 手动运行时选择发行提交所在分支，开启 `release_validation`，并核对运行的源码 SHA。失败立即停止，原退出码上抛。
+
+冒烟日志标记模拟器就绪、Flutter SDK 选定及测试命令启动的 UTC 时间，可与 GitHub Actions 的 `loading integration_test/ios_smoke_test.dart` 日志时间对照。
 
 `.github/workflows/ios-development.yml` 使用 **`xcode-27` arm64 runner**，显式选择 `/Applications/Xcode_27.2.app/Contents/Developer`、Flutter 3.47.3 和缓存 Ruby 3.4.12。镜像预装 iOS 27.2 模拟器。每次运行都检查宿主架构、Xcode 版本，以及 iOS 27.2 runtime 的标识、可用状态和 arm64 支持。 [runner 软件清单](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
 
