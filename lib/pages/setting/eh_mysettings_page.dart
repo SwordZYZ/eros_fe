@@ -8,6 +8,7 @@ import 'package:eros_fe/pages/setting/setting_items/excluded_language.dart';
 import 'package:eros_fe/pages/setting/setting_items/selector_Item.dart';
 import 'package:eros_fe/pages/setting/webview/web_mysetting_in.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -24,7 +25,7 @@ class EhMySettingsPage extends GetView<EhMySettingsController> {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
         backgroundColor: CupertinoColors.systemGroupedBackground,
         navigationBar: CupertinoNavigationBar(
             padding: const EdgeInsetsDirectional.only(end: 8),

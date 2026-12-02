@@ -8,8 +8,17 @@ class EhPageScaffold extends StatelessWidget {
     this.backgroundColor,
     this.resizeToAvoidBottomInset = true,
     required this.child,
-  });
+  }) : _protectRightPane = false;
 
+  const EhPageScaffold.menu({
+    super.key,
+    this.navigationBar,
+    this.backgroundColor,
+    this.resizeToAvoidBottomInset = true,
+    required this.child,
+  }) : _protectRightPane = true;
+
+  final bool _protectRightPane;
   final ObstructingPreferredSizeWidget? navigationBar;
   final Color? backgroundColor;
   final bool resizeToAvoidBottomInset;
@@ -53,7 +62,7 @@ class EhPageScaffold extends StatelessWidget {
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
       child: withRouteController(child),
     );
-    return region.region == NavigationRegion.right
+    return region.region == NavigationRegion.right && !_protectRightPane
         ? withRouteController(scaffold)
         : PrimaryScrollController.none(child: scaffold);
   }

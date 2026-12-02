@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:eros_fe/common/controller/advance_search_controller.dart';
 import 'package:eros_fe/common/controller/archiver_download_controller.dart';
 import 'package:eros_fe/common/controller/avatar_controller.dart';
 import 'package:eros_fe/common/controller/block_controller.dart';
@@ -12,22 +14,35 @@ import 'package:eros_fe/common/controller/localfav_controller.dart';
 import 'package:eros_fe/common/controller/quicksearch_controller.dart';
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
+import 'package:eros_fe/common/service/layout_service.dart';
+import 'package:eros_fe/component/exception/error.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/main.dart' as app;
 import 'package:eros_fe/pages/gallery/controller/comment_controller.dart';
+import 'package:eros_fe/pages/gallery/controller/gallery_fav_controller.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_page_state.dart';
 import 'package:eros_fe/pages/gallery/gallery_repository.dart';
+import 'package:eros_fe/pages/gallery/view/add_tags_page.dart';
+import 'package:eros_fe/pages/gallery/view/all_thumbnails_page.dart';
+import 'package:eros_fe/pages/gallery/view/gallery_info_page.dart';
 import 'package:eros_fe/pages/gallery/view/comment_page.dart';
 import 'package:eros_fe/pages/gallery/view/gallery_widget.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/gallery_page.dart';
+import 'package:eros_fe/pages/gallery/view/sliver/header_sliver.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/slivers.dart';
+import 'package:eros_fe/pages/controller/favorite_sel_controller.dart';
 import 'package:eros_fe/pages/item/gallery_item.dart';
 import 'package:eros_fe/pages/tab/controller/download_view_controller.dart';
+import 'package:eros_fe/pages/tab/controller/enum.dart' show PageState;
+import 'package:eros_fe/pages/tab/controller/favorite/favorite_sublist_controller.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_sublist_controller.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_tabbar_controller.dart';
 import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
+import 'package:eros_fe/pages/tab/controller/search_image_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
 import 'package:eros_fe/pages/tab/controller/toplist_controller.dart';
+import 'package:eros_fe/pages/tab/fetch_list.dart'
+    show FetchListClient, FetchParams, GalleryListType, PageType;
 import 'package:eros_fe/pages/tab/view/download_page.dart';
 import 'package:eros_fe/pages/tab/view/empty.dart';
 import 'package:eros_fe/pages/tab/view/history_page.dart';
@@ -41,11 +56,15 @@ import 'package:eros_fe/pages/tab/view/tabbar/custom_tabbar_page.dart';
 import 'package:eros_fe/route/left_pane_navigator.dart';
 import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
+import 'package:eros_fe/store/db/entity/tag_translat.dart';
 import 'package:eros_fe/widget/cupertino/scroll_to_top_title.dart';
 import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:eros_fe/widget/link_scroll_bar.dart';
+import 'package:eros_fe/widget/rating_bar.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/scheduler.dart' as scheduler show timeDilation;
 import 'package:flutter/services.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,6 +72,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:html/parser.dart' as html;
 import 'package:integration_test/integration_test.dart';
+import 'package:keframe/keframe.dart';
 
 import '../tool/fixtures/ios_mlkit_images.dart';
 
@@ -134,6 +154,115 @@ class _PagedFixtureList extends _FixtureList {
       'page-3' => GalleryList(gallerys: [lastPage]),
       _ => throw StateError('Unexpected cursor: $next'),
     };
+  }
+}
+
+class _PagingFixtureSearch extends SearchPageController {
+  late GalleryList jumpResult;
+  late GalleryList previousResult;
+  final secondPage = Completer<GalleryList>();
+  final thirdPage = Completer<GalleryList>();
+  final requested = Completer<void>();
+  final requestedThird = Completer<void>();
+  final requestedInterrupted = Completer<void>();
+  final interruptedPage = Completer<GalleryList>();
+  final tailRequests = <String>[];
+  final headRequests = <String>[];
+
+  final tailQueries = <String?>[];
+  final headQueries = <String?>[];
+  final submittedQueries = <String?>[];
+  final requests = <FetchParams>[];
+  final heldPages = <String, Completer<GalleryList>>{};
+  final heldHeads = <String, Completer<GalleryList>>{};
+  final heldSubmissions = <String, Completer<GalleryList>>{};
+  final suggestionRequests = <String>[];
+  final suggestionResponses = <String, List<Completer<List<TagTranslat>>>>{};
+
+  @override
+  Future<List<TagTranslat>> fetchTagSuggestions(String term) async {
+    suggestionRequests.add(term);
+    final pending = suggestionResponses[term];
+    if (pending == null || pending.isEmpty) return [];
+    return pending.removeAt(0).future;
+  }
+
+  @override
+  FetchListClient getFetchListClient(FetchParams params) {
+    final client = super.getFetchListClient(params);
+    return _SearchFixtureClient(fetchParams: client.fetchParams, onFetch: _fetch);
+  }
+
+  Future<GalleryList?> _fetch(FetchParams params) async {
+    requests.add(params);
+    if (params.pageType == PageType.prev) {
+      headRequests.add(params.gid!);
+      headQueries.add(params.searchText);
+      final held = heldHeads[params.gid];
+      if (held != null) return held.future;
+      return previousResult;
+    }
+    final cursor = params.gid;
+    if (params.pageType != PageType.next || cursor == null) {
+      submittedQueries.add(params.searchText);
+      final held = heldSubmissions[params.searchText];
+      if (held != null) return held.future;
+      return jumpResult;
+    }
+
+    tailRequests.add(cursor);
+    tailQueries.add(params.searchText);
+    final held = heldPages[cursor];
+    if (held != null) return held.future;
+    switch (cursor) {
+      case 'page-2':
+        if (!requested.isCompleted) requested.complete();
+        return secondPage.future;
+      case 'page-3':
+        if (!requestedThird.isCompleted) requestedThird.complete();
+        return thirdPage.future;
+      case 'cycle-a':
+        return GalleryList(gallerys: [jumpResult.gallerys!.last], nextGid: 'cycle-b');
+      case 'cycle-b':
+        return GalleryList(gallerys: [jumpResult.gallerys!.last], nextGid: 'cycle-a');
+      case 'interrupted':
+        requestedInterrupted.complete();
+        return interruptedPage.future;
+      default:
+        throw StateError('Unexpected cursor: $cursor');
+    }
+  }
+}
+
+class _SearchFixtureClient extends FetchListClient {
+  _SearchFixtureClient({required super.fetchParams, required this.onFetch});
+
+  final Future<GalleryList?> Function(FetchParams) onFetch;
+
+  @override
+  Future<GalleryList?> fetch() => onFetch(fetchParams);
+}
+
+class _ImageSearchFixture extends SearchImageController {
+  final responses = <String, Completer<GalleryList>>{};
+
+  @override
+  Future<GalleryList?> requestImageResults(String path, CancelToken token) =>
+      responses[path]!.future;
+}
+
+class _FavoriteResponseFixture extends FavoriteSubListController {
+  final responses = <String, Completer<GalleryList>>{};
+  final requested = <String>[];
+
+  @override
+  Future<GalleryList?> requestFavoriteResults(
+    String category,
+    bool refresh,
+    CancelToken? token,
+  ) {
+    requested.add(category);
+    return responses[category]!.future;
   }
 }
 
@@ -476,6 +605,31 @@ void main() {
       expect(position.pixels, closeTo(position.minScrollExtent, 1));
     }
 
+    Future<void> checkGalleryShare() async {
+      final detailBar = find.byType(GalleryNavigationBar);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
+      MethodCall? nativeShare;
+      messenger.setMockMethodCallHandler(shareChannel, (call) async {
+        nativeShare = call;
+        return 'fixture-share';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(shareChannel, null));
+      final detailShare = find.descendant(
+        of: detailBar,
+        matching: find.byIcon(CupertinoIcons.share),
+      ).hitTestable();
+      expect(detailShare, findsOneWidget);
+      await tester.tap(detailShare);
+      await settleNavigation();
+      expect(nativeShare?.method, 'share');
+      final shareArguments = nativeShare!.arguments as Map;
+      expect(shareArguments['uri'], contains('/localfixture'));
+      expect(shareArguments['originWidth'], greaterThan(0));
+      expect(shareArguments['originHeight'], greaterThan(0));
+      debugPrint('I2 anchored gallery link share passed');
+    }
+
     final split = find.byKey(ResizableSplitView.handleKey);
     if (_toolbarPilot) {
       const isSplit = _returnCase == 'split';
@@ -490,11 +644,14 @@ void main() {
       }
       final showComments = settings.showComments;
       final onlyUploader = settings.showOnlyUploaderComment;
+      final hideTopBar = settings.hideTopBarOnScroll;
       settings.showComments = true;
       settings.showOnlyUploaderComment = false;
+      settings.hideTopBarOnScroll = false;
       addTearDown(() {
         settings.showComments = showComments;
         settings.showOnlyUploaderComment = onlyUploader;
+        settings.hideTopBarOnScroll = hideTopBar;
       });
 
       const channel = MethodChannel('eros_fe/window_layout');
@@ -582,7 +739,6 @@ void main() {
       checkToolbar(historyBar, historyTitle, 48);
 
       final scroll = listPosition(history, CustomScrollView);
-      // Leave the floating title visible at a nonzero list offset.
       scroll.jumpTo(12);
       await settleNavigation();
       for (final splitMode in [!isSplit, isSplit]) {
@@ -600,18 +756,96 @@ void main() {
         );
         expect(caption, splitMode ? findsNothing : findsOneWidget);
       }
+      final fixedTitleY = tester.getCenter(historyTitle).dy;
+      scroll.jumpTo(400);
+      await settleNavigation();
+      expect(scroll.pixels, closeTo(400, 1));
+      expect(tester.getCenter(historyTitle).dy, closeTo(fixedTitleY, 0.5));
       await tester.tap(historyTitle);
       await settleNavigation();
       expect(scroll.pixels, closeTo(0, 0.5));
+      settings.hideTopBarOnScroll = true;
+      await settleNavigation();
+      expect(listPosition(history, CustomScrollView), same(scroll));
+      checkToolbar(historyBar, historyTitle, 48);
+      scroll.jumpTo(400);
+      await settleNavigation();
+      expect(historyTitle, findsNothing);
+      settings.hideTopBarOnScroll = false;
+      await settleNavigation();
+      expect(listPosition(history, CustomScrollView), same(scroll));
+      expect(scroll.pixels, closeTo(400, 1));
+      checkToolbar(historyBar, historyTitle, 48);
       await tester.tap(backOn(historyBar));
       await settleNavigation();
       expect(history, findsNothing);
       debugPrint(
-        'TOOLBAR_PILOT $_returnCase history center, insets and taps passed',
+        'TOOLBAR_PILOT $_returnCase history center, insets, taps and scroll setting passed',
       );
 
       await tester.tap(cardFinder(visibleCards().first));
       await waitForDetail();
+      final detailBar = find.byType(GalleryNavigationBar);
+      final detailCover = find.descendant(
+        of: detailBar,
+        matching: find.byType(NavigationBarImage),
+      );
+      expect(tester.getCenter(detailCover).dx, closeTo(tester.getCenter(gallery).dx, 0.5));
+      await checkGalleryShare();
+      debugPrint('I2 gallery thumbnail center and anchored share passed');
+      if (isSplit) {
+        final layout = Get.find<LayoutServices>();
+        final previousProportion = layout.sideProportion;
+        final favorites = Get.find<GalleryFavController>(tag: pageCtrlTag);
+        final previousCategory = favorites.favcat;
+        final previousTitle = favorites.favTitle;
+        favorites.setFav('0', 'Favorites with a long category name');
+        await tester.drag(split, const Offset(540, 0));
+        await settleNavigation();
+        expect(tester.getSize(gallery).width, closeTo(320, 1));
+        final header = find.byType(GalleryHeaderSliver);
+        final readButton = find.descendant(
+          of: header,
+          matching: find.byType(CupertinoButton),
+        );
+        final favoriteHeart = find.descendant(
+          of: header,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is FaIcon &&
+                widget.icon == FontAwesomeIcons.solidHeart.data &&
+                widget.size == 28,
+          ),
+        );
+        expect(readButton.hitTestable(at: const Alignment(0.9, 0)), findsOneWidget);
+        expect(tester.getCenter(favoriteHeart).dy, lessThan(tester.getCenter(readButton).dy));
+        expect(tester.getTopRight(favoriteHeart).dx, closeTo(tester.getTopRight(readButton).dx, 1));
+        favorites.setFav(previousCategory, previousTitle);
+        layout.sideProportion = previousProportion;
+        await settleNavigation();
+      }
+      final detailRoute = ModalRoute.of(tester.element(gallery))!;
+      final horizontalThumbnails = settings.horizontalThumbnails;
+      settings.horizontalThumbnails = true;
+      addTearDown(() => settings.horizontalThumbnails = horizontalThumbnails);
+      for (final (route, page, label) in [
+        (EHRoutes.galleryInfo, GalleryInfoPage, 'Gallery info'),
+        (EHRoutes.galleryAllThumbnails, AllThumbnailsPage, L10n.current.all_thumbnails),
+        (EHRoutes.addTag, AddTagPage, L10n.current.add_tags),
+      ]) {
+        Get.toNamed<void>(route, id: RightPaneNavigator.navigatorId);
+        await settleNavigation();
+        final toolbar = toolbarOn(find.byType(page));
+        final title = titleOn(toolbar, label);
+        checkToolbar(toolbar, title, isSplit ? 0 : 48);
+        await resize(!isSplit);
+        checkToolbar(toolbar, title, isSplit ? 48 : 0);
+        await resize(isSplit);
+        await tester.tap(backOn(toolbar));
+        await waitForDetail();
+        expect(ModalRoute.of(tester.element(gallery)), same(detailRoute));
+      }
+      debugPrint('I2 gallery subpage center, resize and return passed');
+
       final commentsLabel = L10n.current.gallery_comments;
       final link = find.descendant(
         of: gallery,
@@ -658,7 +892,7 @@ void main() {
         return visible;
       });
 
-      Future<void> checkCommentTransition() async {
+      Future<void> sampleCommentTransition() async {
         await tester.pump();
         var foundIntermediateFrame = false;
         for (var frame = 0; frame < 12; frame++) {
@@ -685,8 +919,20 @@ void main() {
         await settleNavigation();
       }
 
-      await tester.tap(link.hitTestable());
-      await checkCommentTransition();
+      Future<void> checkCommentTransition(Finder action) async {
+        // Slow the live simulator animation so the assertions sample it while
+        // the transition is still active on a busy host.
+        final previousDilation = scheduler.timeDilation;
+        scheduler.timeDilation = 2;
+        try {
+          await tester.tap(action);
+          await sampleCommentTransition();
+        } finally {
+          scheduler.timeDilation = previousDilation;
+        }
+      }
+
+      await checkCommentTransition(link.hitTestable());
       checkToolbar(commentBar, commentTitle, expectedInset);
       await setInset(0);
       checkToolbar(commentBar, commentTitle, 0);
@@ -702,14 +948,570 @@ void main() {
         expect(ModalRoute.of(tester.element(comment)), same(commentRoute));
         checkToolbar(commentBar, commentTitle, splitMode ? 0 : 48);
       }
-      await tester.tap(backOn(commentBar));
-      await checkCommentTransition();
+      await checkCommentTransition(backOn(commentBar));
       expect(comment, findsNothing);
       expect(gallery, findsOneWidget);
       expect(tester.takeException(), isNull);
       debugPrint(
         'TOOLBAR_PILOT $_returnCase comments center, insets, transition and tap passed',
       );
+      await tester.tap(back.hitTestable());
+      await settleNavigation();
+      final layout = Get.find<LayoutServices>();
+      final splitProportion = layout.sideProportion;
+      layout.sideProportion = 0;
+      addTearDown(() => layout.sideProportion = splitProportion);
+      unawaited(NavigatorUtil.goSearchPage(searchType: SearchType.favorite));
+      GetInstance().markAsDirty<SearchPageController>(tag: searchPageCtrlTag);
+      final paging = Get.put<SearchPageController>(
+        _PagingFixtureSearch(),
+        tag: searchPageCtrlTag,
+      ) as _PagingFixtureSearch;
+      await settleNavigation();
+      final search = find.byType(GallerySearchPage);
+      if (isSplit) {
+        expect(tester.getSize(search).width, ResizableSplitView.minimumIPadLeftWidth);
+      }
+      paging.searchFocusNode.unfocus();
+      paging.listType = ListType.gallery;
+      const firstPageCount = 32;
+      final firstPage = [
+        for (final (index, item) in items.take(firstPageCount).indexed)
+          item.copyWith(
+            favcat: '0'.oN,
+            translated: (index.isEven ? 'ZH' : 'JP').oN,
+            filecount: '8000'.oN,
+            postTime: '2026-12-01 21:45'.oN,
+          ),
+      ];
+      paging.jumpResult = GalleryList(
+        gallerys: firstPage,
+        prevGid: 'page-before',
+        nextGid: 'page-2',
+        maxPage: 10,
+      );
+      final earlier = firstPage.first.copyWith(gid: '960000001'.oN);
+      paging.previousResult = GalleryList(
+        gallerys: [earlier, firstPage.first],
+        prevGid: 'page-earlier',
+        nextGid: 'tail-from-previous-page',
+      );
+      const queryA = 'fixture query A';
+      const queryB = 'fixture query B';
+      final advanced = Get.find<AdvanceSearchController>();
+      final initialCategories = settings.catFilter.value;
+      final initialEnabled = advanced.enableAdvance;
+      final initialAdvanced = advanced.advanceSearch.value;
+      const galleryCategories = 1;
+      const newCategories = 2;
+      const galleryAdvanced = AdvanceSearch(requireGalleryTorrent: true);
+      const newAdvanced = AdvanceSearch(browseExpungedGalleries: true);
+      addTearDown(() {
+        settings.catFilter.value = initialCategories;
+        advanced.enableAdvance = initialEnabled;
+        advanced.advanceSearch.value = initialAdvanced;
+      });
+      paging.searchType = SearchType.normal;
+      settings.catFilter.value = galleryCategories;
+      advanced.enableAdvance = true;
+      advanced.advanceSearch.value = galleryAdvanced;
+      paging.searchTextController.text = queryA;
+      await paging.onEditingComplete();
+      await paging.loadFrom(jump: '2026-12-01');
+      expect(paging.submittedQueries, [queryA, queryA]);
+      await settleNavigation();
+
+      GalleryProvider providerOf(Element card) =>
+          (card.widget as GalleryItemWidget).galleryProvider;
+
+      // Measure an explicit ZH sample, with JP as an additional overlap check.
+      for (final language in ['ZH', 'JP']) {
+        final card = cardFinder(
+          visibleCards().firstWhere(
+            (card) => providerOf(card).translated == language,
+          ),
+        );
+        Finder inCard(Finder child) => find.descendant(of: card, matching: child);
+        final stars = inCard(find.byType(StaticRatingBar, skipOffstage: false));
+        final label = inCard(find.text(language, skipOffstage: false));
+        final pages = inCard(find.text('8000', skipOffstage: false));
+        final heart = inCard(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is FaIcon &&
+                widget.icon == FontAwesomeIcons.solidHeart.data,
+            skipOffstage: false,
+          ),
+        );
+        final date = inCard(find.text('2026-12-01 21:45', skipOffstage: false));
+        final rightEdge = tester.getTopRight(card).dx;
+        expect(tester.getTopRight(date).dx, lessThanOrEqualTo(rightEdge));
+        expect(
+          tester.renderObject<RenderParagraph>(date).didExceedMaxLines,
+          isFalse,
+        );
+        expect(tester.getTopRight(pages).dx, lessThanOrEqualTo(rightEdge));
+        expect(tester.getTopRight(label).dx, lessThan(tester.getTopLeft(pages).dx));
+
+        final starGap = tester.getTopLeft(heart).dx - tester.getTopRight(stars).dx;
+        final languageGap = tester.getTopLeft(label).dx - tester.getTopRight(heart).dx;
+        debugPrint(
+          'FAVORITE_CARD ${tester.getSize(search).width}pt $language 8000 '
+          'starGap=$starGap languageGap=$languageGap',
+        );
+        expect(starGap, greaterThan(0));
+        expect(languageGap, greaterThan(0));
+        if (isSplit && language == 'ZH') {
+          final rating = tester.widget<StaticRatingBar>(stars);
+          expect(rating.count, 5);
+          final renderedWidth = tester.getTopRight(stars).dx -
+              tester.getTopLeft(stars).dx;
+          expect(renderedWidth, closeTo(rating.count * rating.size, 1));
+          expect(
+            starGap,
+            closeTo(languageGap, 2.5),
+            reason: 'minimum left pane gaps',
+          );
+        }
+      }
+
+      await paging.onRefresh();
+      await settleNavigation();
+      expect(paging.headRequests, ['page-before']);
+      expect(paging.headQueries, [queryA]);
+      expect(paging.prev, 'page-earlier');
+      expect(paging.next, 'page-2');
+      expect(paging.state!.first.gid, earlier.gid);
+      expect(paging.state, hasLength(firstPageCount + 1));
+
+      final searchPosition = listPosition(search, CustomScrollView);
+      expect(searchPosition.maxScrollExtent, greaterThan(180));
+      // Visit the full first page so the list actually reuses off-screen
+      // elements when the next page arrives. The last item requests it.
+      for (var step = 0; step < 60 && !paging.requested.isCompleted; step++) {
+        final nextOffset =
+            (searchPosition.pixels + searchPosition.viewportDimension / 2)
+                .clamp(0.0, searchPosition.maxScrollExtent);
+        if (nextOffset == searchPosition.pixels) {
+          break;
+        }
+        searchPosition.jumpTo(nextOffset);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      for (var i = 0; i < 12 && !paging.requested.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(paging.requested.isCompleted, isTrue);
+
+      final filterButton = find.descendant(
+        of: search,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is FaIcon && widget.icon == FontAwesomeIcons.filter.data,
+        ),
+      );
+      await tester.tap(filterButton.hitTestable());
+      await settleNavigation();
+      final scopeControl = find.byType(CupertinoSlidingSegmentedControl<SearchType>);
+      expect(scopeControl, findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: scopeControl,
+          matching: find.text(L10n.current.tab_favorite),
+        ),
+      );
+      settings.catFilter.value = newCategories;
+      advanced.advanceSearch.value = newAdvanced;
+      Navigator.of(tester.element(scopeControl)).pop();
+      await settleNavigation();
+      expect(paging.searchType, SearchType.favorite);
+      expect(paging.placeholderText, '${L10n.current.search} ${L10n.current.tab_gallery}');
+
+      searchPosition.jumpTo(searchPosition.maxScrollExtent);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final savedOffset = searchPosition.pixels;
+      final before = {
+        for (final card in visibleCards())
+          providerOf(card).gid: tester.getTopLeft(cardFinder(card)).dy,
+      };
+      expect(before, isNotEmpty);
+      final appended = items.skip(firstPageCount).toList();
+      final appendedIds = appended.map((item) => item.gid).toSet();
+      paging.searchTextController.text = queryB;
+      paging.secondPage.complete(
+        GalleryList(
+          gallerys: [firstPage.first, firstPage.last],
+          nextGid: 'page-3',
+          prevGid: 'tail-must-not-change-head',
+        ),
+      );
+      for (var frame = 0; frame < 12 && !paging.requestedThird.isCompleted; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(paging.requestedThird.isCompleted, isTrue);
+      expect(paging.tailRequests, ['page-2', 'page-3']);
+      final continuations = paging.requests.where(
+        (request) => ['page-2', 'page-3'].contains(request.gid),
+      );
+      for (final request in continuations) {
+        expect(request.galleryListType, GalleryListType.gallery);
+        expect(request.searchType, SearchType.normal);
+        expect(request.cats, galleryCategories);
+        expect(request.advanceSearch, galleryAdvanced);
+      }
+      expect(paging.searchTextController.text, queryB);
+      expect(paging.submittedQueries, [queryA, queryA]);
+      expect(
+        paging.tailQueries,
+        [queryA, queryA],
+        reason: 'a draft edit must not change the query of automatic continuation',
+      );
+      // Return the input to the submitted text before checking visible cards.
+      paging.searchTextController.text = queryA;
+      expect(paging.state, hasLength(firstPageCount + 1));
+      paging.thirdPage.complete(
+        GalleryList(
+          gallerys: [firstPage.last, ...appended],
+          prevGid: 'tail-must-not-change-head',
+        ),
+      );
+
+      var sawAppendedCard = false;
+      for (var frame = 0; frame < 16; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        // The lazy list can refine measured card heights by a few pixels.
+        expect(searchPosition.pixels, closeTo(savedOffset, 4));
+        final visible = <String?, double>{};
+        for (final card in visibleCards()) {
+          final renderedId = providerOf(card).gid;
+          final wrapper = card
+              .findAncestorWidgetOfExactType<FrameSeparateWidget>()!;
+          final expectedId =
+              (wrapper.child as GalleryItemWidget).galleryProvider.gid;
+          expect(
+            renderedId,
+            expectedId,
+            reason: 'no recycled gallery in frame $frame',
+          );
+          visible[renderedId] = tester.getTopLeft(cardFinder(card)).dy;
+          sawAppendedCard |= appendedIds.contains(renderedId);
+        }
+        for (final entry in before.entries) {
+          expect(
+            visible[entry.key],
+            closeTo(entry.value, 4),
+            reason: 'keep ${entry.key} in frame $frame',
+          );
+        }
+      }
+      expect(sawAppendedCard, isTrue);
+      expect(paging.state!.map((item) => item.gid), [
+        earlier.gid,
+        ...items.map((item) => item.gid),
+      ]);
+      expect(paging.prev, 'page-earlier');
+      expect(paging.maxPage, 10);
+      expect(paging.keepPosition, isFalse);
+
+      paging.nextGid = 'cycle-a';
+      await paging.loadDataMore();
+      expect(paging.tailRequests, ['page-2', 'page-3', 'cycle-a', 'cycle-b']);
+      expect(paging.next, isEmpty);
+      expect(paging.canLoadData, isTrue);
+
+      paging.nextGid = 'interrupted';
+      final inFlight = paging.loadDataMore();
+      await paging.requestedInterrupted.future.timeout(const Duration(seconds: 5));
+      final oldToken = paging.cancelToken!;
+      final replacement = firstPage.take(4).toList();
+      paging.jumpResult = GalleryList(gallerys: replacement, nextGid: 'new-tail');
+      final arrow = find.descendant(
+        of: search,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is FaIcon &&
+              widget.icon == FontAwesomeIcons.circleArrowRight.data,
+        ),
+      );
+      paging.searchTextController.text = 'https://e-hentai.org/g/950003000/localfixture/';
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(arrow, findsOneWidget);
+      final rightRouteBefore = RightPaneNavigator.pages.lastOrNull;
+      paging.searchTextController.text = queryB;
+      paging.jumpToGallery();
+      await paging.onEditingComplete();
+      await tester.pump();
+      expect(arrow, findsNothing);
+      expect(RightPaneNavigator.pages.lastOrNull, same(rightRouteBefore));
+      expect(paging.submittedQueries, [queryA, queryA, queryB]);
+      expect(paging.requests.last.galleryListType, GalleryListType.favorite);
+      expect(paging.requests.last.cats, newCategories);
+      expect(paging.requests.last.advanceSearch, newAdvanced);
+      expect(oldToken.isCancelled, isTrue);
+      paging.interruptedPage.complete(
+        GalleryList(gallerys: appended, nextGid: 'old-tail'),
+      );
+      await inFlight;
+      expect(paging.state, replacement);
+      expect(paging.next, 'new-tail');
+      debugPrint(
+        'I2 pagination used submitted A for both cursors after editing draft B, '
+        'then used B only on submission. Scope and filters stayed with their '
+        'cursors, and replacing a gallery link immediately removed the arrow.',
+      );
+
+      for (final failOldRequest in [false, true]) {
+        final suffix = failOldRequest ? 'failure' : 'success';
+        final oldQuery = 'old head $suffix';
+        final newQuery = 'new head $suffix';
+        final tailCursor = 'held-tail-$suffix';
+        final oldHead = paging.heldSubmissions[oldQuery] = Completer();
+        final newTail = paging.heldPages[tailCursor] = Completer();
+        paging.searchTextController.text = oldQuery;
+        final oldRequest = paging.onEditingComplete();
+        expect(paging.submittedQueries.last, oldQuery);
+
+        paging.jumpResult = GalleryList(gallerys: replacement, nextGid: tailCursor);
+        paging.searchTextController.text = newQuery;
+        await paging.onEditingComplete();
+        final newRequest = paging.loadDataMore();
+        for (var frame = 0; frame < 12 && !paging.tailRequests.contains(tailCursor); frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(paging.tailRequests.last, tailCursor);
+        expect(paging.pageState, PageState.LoadingMore);
+
+        if (failOldRequest) {
+          oldHead.completeError(EhError(error: 'stale first page'));
+        } else {
+          oldHead.complete(GalleryList(gallerys: [earlier], nextGid: 'stale-tail'));
+        }
+        await oldRequest;
+        expect(paging.pageState, PageState.LoadingMore, reason: suffix);
+        expect(paging.next, tailCursor);
+        expect(paging.state, replacement);
+
+        newTail.complete(GalleryList(gallerys: [appended.first]));
+        await newRequest;
+        await tester.pump();
+        expect(paging.pageState, PageState.None);
+        expect(paging.next, isEmpty);
+        expect(paging.state, [...replacement, appended.first]);
+      }
+      debugPrint('I2 stale first-page success and error preserve the active continuation');
+
+      paging.jumpResult = GalleryList(
+        gallerys: firstPage,
+        prevGid: 'retry-head',
+        nextGid: 'slow-tail',
+        maxPage: 10,
+      );
+      await paging.loadFrom(jump: '2026-12-03');
+      final slowTail = paging.heldPages['slow-tail'] = Completer();
+      final headFailure = paging.heldHeads['retry-head'] = Completer();
+      final tailRequest = paging.loadDataMore();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(paging.pageState, PageState.LoadingMore);
+      final tailToken = paging.cancelToken!;
+      final refresh = paging.onRefresh();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tailToken.isCancelled, isTrue);
+      expect(paging.pageState, PageState.LoadingPrev);
+      expect(paging.headRequests.last, 'retry-head');
+      headFailure.completeError(const FormatException('controlled prepend failure'));
+      await refresh;
+      expect(paging.pageState, PageState.LoadingException);
+      slowTail.complete(GalleryList(gallerys: [appended.last]));
+      await tailRequest;
+      expect(paging.state, firstPage);
+
+      final tailCount = paging.tailRequests.length;
+      await paging.loadDataMore();
+      expect(paging.tailRequests, hasLength(tailCount));
+
+      final firstFailedRefresh = paging.heldSubmissions[paging.searchText] =
+          Completer();
+      final firstRefresh = paging.reloadData();
+      final secondFailedRefresh = paging.heldSubmissions[paging.searchText] =
+          Completer();
+      final secondRefresh = paging.reloadData();
+      expect(paging.pageState, PageState.Loading);
+      secondFailedRefresh.completeError(const FormatException('refresh failed'));
+      await secondRefresh;
+      firstFailedRefresh.completeError(const FormatException('stale refresh failed'));
+      await firstRefresh;
+      paging.heldSubmissions.remove(paging.searchText);
+      expect(paging.pageState, PageState.LoadingException);
+      expect(paging.prev, 'retry-head');
+      expect(paging.next, 'slow-tail');
+      expect(paging.state, firstPage);
+      await paging.loadDataMore();
+      expect(paging.tailRequests, hasLength(tailCount));
+
+      paging.heldHeads.remove('retry-head');
+      paging.previousResult = GalleryList(gallerys: [earlier]);
+      await paging.retryPageLoad();
+      expect(paging.headRequests.where((cursor) => cursor == 'retry-head'), hasLength(2));
+      expect(paging.pageState, PageState.None);
+      expect(paging.state, [earlier, ...firstPage]);
+      expect(paging.next, 'slow-tail');
+
+      final reloadFailure = paging.heldSubmissions[paging.searchText] = Completer();
+      final reload = paging.reloadData();
+      expect(paging.next, 'slow-tail');
+      reloadFailure.completeError(const FormatException('controlled refresh failure'));
+      await reload;
+      paging.heldSubmissions.remove(paging.searchText);
+      expect(paging.state, [earlier, ...firstPage]);
+      expect(paging.next, 'slow-tail');
+      expect(paging.maxPage, 10);
+      final retryTail = paging.heldPages['slow-tail'] = Completer();
+      final continuation = paging.loadDataMore();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(paging.pageState, PageState.LoadingMore);
+      retryTail.complete(GalleryList(gallerys: [appended.last]));
+      await continuation;
+      await tester.pump();
+      expect(paging.state, [earlier, ...firstPage, appended.last]);
+      debugPrint('I2 slow cancellation, prepend retry direction, and failed refresh passed');
+
+      final imageSearch = _ImageSearchFixture();
+      for (final oldFails in [false, true]) {
+        final oldImage = imageSearch.responses['old'] = Completer();
+        final newImage = imageSearch.responses['new'] = Completer();
+        imageSearch.imagePath = 'old';
+        final oldRequest = imageSearch.startSearch();
+        imageSearch.imagePath = 'new';
+        final newRequest = oldFails ? imageSearch.onRefresh() : imageSearch.startSearch();
+        newImage.complete(GalleryList(gallerys: replacement, nextGid: 'image-tail'));
+        await newRequest;
+        if (oldFails) {
+          oldImage.completeError(EhError(error: 'stale image failure'));
+        } else {
+          oldImage.complete(GalleryList(gallerys: [earlier], nextGid: 'stale-image-tail'));
+        }
+        await oldRequest;
+        expect(imageSearch.state, replacement);
+        expect(imageSearch.next, 'image-tail');
+        expect(imageSearch.pageState, PageState.None);
+        expect(imageSearch.status.isSuccess, isTrue);
+      }
+      imageSearch.onClose();
+      debugPrint('I2 stale image search success and error cannot replace newer results');
+
+      final favorites = _FavoriteResponseFixture()..favcat = '0';
+      final oldFavorite = favorites.responses['0'] = Completer();
+      final newFavorite = favorites.responses['1'] = Completer();
+      final selector = Get.find<FavoriteSelectorController>();
+      final originalCategory = selector.state!.firstWhere((category) => category.favId == '0');
+      addTearDown(() => selector.addAllFavList([originalCategory]));
+      final oldFavoriteRequest = favorites.fetchData();
+      await tester.pump();
+      favorites.favcat = '1';
+      final newFavoriteRequest = favorites.fetchData();
+      await tester.pump();
+      expect(favorites.requested, ['0', '1']);
+      final freshCategory = Favcat(favId: '0', favTitle: 'Fresh fixture', totNum: 3);
+      final staleCategory = Favcat(favId: '0', favTitle: 'Stale fixture', totNum: 7);
+      newFavorite.complete(GalleryList(favList: [freshCategory]));
+      await newFavoriteRequest;
+      oldFavorite.complete(GalleryList(favList: [staleCategory]));
+      expect(await oldFavoriteRequest, isNull);
+      expect(selector.state!.firstWhere((category) => category.favId == '0'), freshCategory);
+      favorites.onClose();
+
+      final categoryA = _FavoriteResponseFixture()..favcat = '0';
+      final categoryB = _FavoriteResponseFixture()..favcat = '1';
+      final responseA = categoryA.responses['0'] = Completer();
+      final responseB = categoryB.responses['1'] = Completer();
+      final requestA = categoryA.fetchData();
+      await tester.pump();
+      final requestB = categoryB.fetchData();
+      await tester.pump();
+      expect(categoryA.requested, ['0']);
+      expect(categoryB.requested, ['1']);
+      final categoryFromB = Favcat(favId: '0', favTitle: 'New across categories', totNum: 5);
+      responseB.complete(GalleryList(favList: [categoryFromB]));
+      await requestB;
+      responseA.complete(GalleryList(
+        gallerys: [earlier],
+        favList: [staleCategory],
+      ));
+      expect((await requestA)!.gallerys, [earlier]);
+      expect(selector.state!.firstWhere((category) => category.favId == '0'), categoryFromB);
+      categoryA.onClose();
+      categoryB.onClose();
+      debugPrint('I2 shared favorite metadata ignores a late response from another category');
+
+      Favcat currentCategory() =>
+          selector.state!.firstWhere((category) => category.favId == '0');
+      final mutationFixture = _FavoriteResponseFixture()..favcat = '0';
+      for (final addFavorite in [true, false]) {
+        final beforeChange = currentCategory();
+        final pending = mutationFixture.responses['0'] = Completer();
+        final pendingRequest = mutationFixture.fetchData();
+        await tester.pump();
+        if (addFavorite) {
+          selector.increase('0');
+        } else {
+          selector.decrease('0');
+        }
+        final updatedCount = beforeChange.totNum! + (addFavorite ? 1 : -1);
+        expect(currentCategory().totNum, updatedCount);
+        pending.complete(GalleryList(
+          gallerys: [earlier],
+          favList: [beforeChange],
+        ));
+        expect((await pendingRequest)!.gallerys, [earlier]);
+        expect(currentCategory().totNum, updatedCount);
+      }
+      final fresh = mutationFixture.responses['0'] = Completer();
+      final freshRequest = mutationFixture.fetchData();
+      await tester.pump();
+      fresh.complete(GalleryList(favList: [freshCategory]));
+      await freshRequest;
+      expect(currentCategory(), freshCategory);
+      mutationFixture.onClose();
+      debugPrint('I2 held favorite snapshots preserve add/remove counts and fresh snapshots apply');
+
+      final firstA = Completer<List<TagTranslat>>();
+      final latestA = Completer<List<TagTranslat>>();
+      final pendingB = Completer<List<TagTranslat>>();
+      paging.suggestionRequests.clear();
+      paging.suggestionResponses['alpha'] = [firstA, latestA];
+      paging.suggestionResponses['bravo'] = [pendingB];
+      Future<void> editDraft(String text) async {
+        paging.searchTextController.text = text;
+        await tester.pump(const Duration(milliseconds: 550));
+      }
+
+      await editDraft('alpha');
+      await editDraft('bravo');
+      await editDraft('alpha');
+      expect(paging.suggestionRequests, ['alpha', 'bravo', 'alpha']);
+      final currentTag = TagTranslat(namespace: 'artist', key: 'current');
+      latestA.complete([currentTag]);
+      await tester.pump();
+      expect(paging.qryTags, [currentTag]);
+      firstA.complete([TagTranslat(namespace: 'artist', key: 'outdated')]);
+      await tester.pump();
+      expect(paging.qryTags, [currentTag]);
+      paging.searchTextController.selection = const TextSelection.collapsed(offset: 0);
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(paging.suggestionRequests, ['alpha', 'bravo', 'alpha']);
+
+      await editDraft('https://e-hentai.org/g/950003000/localfixture/');
+      expect(paging.qryTags, isEmpty);
+      expect(arrow, findsOneWidget);
+      final linkDraft = paging.searchTextController.text;
+      paging.addQryTag(currentTag);
+      expect(paging.searchTextController.text, linkDraft);
+      pendingB.complete([TagTranslat(namespace: 'artist', key: 'stale-link')]);
+      await tester.pump();
+      expect(paging.qryTags, isEmpty);
+      expect(paging.suggestionRequests, ['alpha', 'bravo', 'alpha']);
+      debugPrint('I2 suggestions follow the input version and clear when a gallery link is entered');
       return;
     }
     if (_blockedPagination) {
@@ -763,6 +1565,7 @@ void main() {
       settings.showGallerySubtitle = true;
       await waitForDetail(requireActions: false);
       expect(tester.element(gallery), same(openedDetail));
+      await checkGalleryShare();
 
       Get.back<void>();
       await settleNavigation();
@@ -1446,6 +2249,47 @@ void main() {
           await settleNavigation();
           expect(galleryPosition.pixels, closeTo(0, 1));
           expect(downloads.viewType, DownloadType.gallery);
+          final hideOnScroll = settings.hideTopBarOnScroll;
+          addTearDown(() => settings.hideTopBarOnScroll = hideOnScroll);
+          settings.hideTopBarOnScroll = true;
+          await settleNavigation();
+          await tester.drag(galleryDownloads, const Offset(0, -300));
+          await settleNavigation();
+          expect(galleryPosition.pixels, greaterThan(80));
+          expect(gallerySegment, findsNothing);
+          galleryPosition.jumpTo(galleryPosition.maxScrollExtent - 50);
+          await tester.pump();
+          await tester.fling(galleryDownloads, const Offset(0, -250), 1200);
+          await settleNavigation();
+          expect(gallerySegment, findsNothing, reason: 'bottom rebound keeps the toolbar hidden');
+          await tester.drag(galleryDownloads, const Offset(0, 60));
+          await settleNavigation();
+          expect(gallerySegment, findsOneWidget);
+          expect(listPosition(galleryDownloads, AnimatedList), same(galleryPosition));
+          galleryPosition.jumpTo(400);
+          await tester.pump();
+          await tester.drag(galleryDownloads, const Offset(0, -250));
+          await settleNavigation();
+          expect(gallerySegment, findsNothing);
+          final notificationContext = galleryPosition.context.notificationContext!;
+          ScrollMetricsNotification(
+            metrics: FixedScrollMetrics(
+              minScrollExtent: 0,
+              maxScrollExtent: 0,
+              pixels: 0,
+              viewportDimension: galleryPosition.viewportDimension,
+              axisDirection: AxisDirection.down,
+              devicePixelRatio: galleryPosition.devicePixelRatio,
+            ),
+            context: notificationContext,
+          ).dispatch(notificationContext);
+          await settleNavigation();
+          expect(gallerySegment, findsOneWidget);
+          debugPrint('I2 download toolbar returns when layout removes the scroll range');
+          settings.hideTopBarOnScroll = false;
+          await settleNavigation();
+          expect(gallerySegment, findsOneWidget);
+          debugPrint('I2 download toolbar follows scroll toggle, list retained');
           galleryPosition.jumpTo(400);
 
           await tester.tap(archiverSegment);

@@ -4,6 +4,7 @@ import 'package:eros_fe/common/service/layout_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/setting/log_view_page.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as path;
@@ -13,7 +14,7 @@ class LogPage extends GetView<LogService> {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       backgroundColor: CupertinoColors.systemGroupedBackground,
       navigationBar: CupertinoNavigationBar(
         middle: const Text('Log'),

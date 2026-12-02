@@ -42,23 +42,12 @@ class CustomSubListController extends TabViewController {
 
   @override
   Future<void> firstLoad() async {
-    await super.firstLoad();
-
-    try {
-      if (cancelToken?.isCancelled ?? false) {
-        return;
-      }
-      isBackgroundRefresh = true;
-      await reloadData();
-    } catch (_) {
-    } finally {
-      isBackgroundRefresh = false;
-    }
+    await refreshInitialResults(await loadInitialResults());
   }
 
   @override
   Future<GalleryList?> fetchData({bool refresh = false}) async {
-    cancelToken = CancelToken();
+    final token = cancelToken = CancelToken();
 
     logger.t('fetchData , refresh:$refresh');
 
@@ -68,7 +57,7 @@ class CustomSubListController extends TabViewController {
     final fetchConfig = FetchParams(
       cats: profile?.cats,
       refresh: refresh,
-      cancelToken: cancelToken,
+      cancelToken: token,
       searchText: profile?.searchText?.join(' '),
       advanceSearch:
           (profile?.enableAdvance ?? false) ? profile?.advSearch : null,
@@ -80,10 +69,10 @@ class CustomSubListController extends TabViewController {
     try {
       FetchListClient fetchListClient = getFetchListClient(fetchConfig);
       final GalleryList? result = await fetchListClient.fetch();
-      pageState = PageState.None;
-      if (cancelToken?.isCancelled ?? false) {
+      if (!ownsResultRequest(token)) {
         return null;
       }
+      pageState = PageState.None;
 
       final _list = result?.gallerys
               ?.map((e) => e.simpleTags ?? [])
@@ -95,11 +84,13 @@ class CustomSubListController extends TabViewController {
 
       return result;
     } on EhError catch (eherror) {
+      if (!ownsResultRequest(token)) return null;
       logger.e('type:${eherror.type}\n${eherror.message}');
       showToast(eherror.message);
       pageState = PageState.LoadingError;
       rethrow;
     } on Exception catch (e) {
+      if (!ownsResultRequest(token)) return null;
       pageState = PageState.LoadingError;
       rethrow;
     }

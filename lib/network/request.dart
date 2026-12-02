@@ -112,7 +112,7 @@ Future<GalleryList?> getGallery({
 
   /// 高级搜索处理
   if (advanceSearch != null) {
-    if (advanceSearch.param.isNotEmpty && !isPopular) {
+    if ((globalSearch || advanceSearch.param.isNotEmpty) && !isPopular) {
       _params['advsearch'] = 1;
       _params.addAll(advanceSearch.param);
     }

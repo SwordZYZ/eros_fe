@@ -695,7 +695,7 @@ class Api {
     required int? ser,
     String? filename,
     ProgressCallback? progressCallback,
-    BuildContext? context,
+    Future<Rect?> Function()? resolveSharePosition,
   }) async {
     logger.d('imageUrl $imageUrl');
     logger.d('开始下载图片');
@@ -735,6 +735,7 @@ class Api {
       ShareParams(
         files: [XFile(file.path)],
         subject: realFileName,
+        sharePositionOrigin: await resolveSharePosition?.call(),
       ),
     );
   }
@@ -770,7 +771,7 @@ class Api {
     String imagePath, {
     String? gid,
     ProgressCallback? progressCallback,
-    BuildContext? context,
+    Future<Rect?> Function()? resolveSharePosition,
   }) async {
     final file = io.File(imagePath);
     if (!file.existsSync()) {
@@ -778,7 +779,10 @@ class Api {
     }
 
     await SharePlus.instance.share(
-      ShareParams(files: [XFile(imagePath)]),
+      ShareParams(
+        files: [XFile(imagePath)],
+        sharePositionOrigin: await resolveSharePosition?.call(),
+      ),
     );
   }
 }

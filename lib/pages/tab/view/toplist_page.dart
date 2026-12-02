@@ -5,6 +5,7 @@ import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/utils/cust_lib/persistent_header_builder.dart';
 import 'package:eros_fe/utils/cust_lib/sliver/sliver_persistent_header.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:eros_fe/widget/refresh.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -42,17 +43,28 @@ class _ToplistTabState extends State<ToplistTab> {
   Widget build(BuildContext context) {
     bool isRefresh = false;
 
-    final navigationBar = CupertinoNavigationBar(
+    final useWindowToolbar = WindowAwareToolbar.isEnabled(context);
+    final navigationBar = WindowAwareToolbar(
+      enabled: useWindowToolbar,
       transitionBetweenRoutes: false,
       padding: const EdgeInsetsDirectional.only(end: 4),
-      leading: controller.getLeading(context),
-      middle: Obx(() {
+      leading: controller.getLeading(
+        context,
+        applyWindowInset: !useWindowToolbar,
+      ),
+      title: Obx(() {
         return GestureDetector(
           onTap: () => controller.scrollToTop(context),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(controller.getTopListTitle),
+              Flexible(
+                child: Text(
+                  controller.getTopListTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
               Obx(() {
                 if (controller.isBackgroundRefresh)
                   return const CupertinoActivityIndicator(
@@ -186,7 +198,7 @@ class _ToplistTabState extends State<ToplistTab> {
             return SliverSafeArea(
               sliver: EndIndicator(
                 pageState: controller.pageState,
-                loadDataMore: controller.loadDataMore,
+                onRetry: controller.retryPageLoad,
               ),
             );
           }),

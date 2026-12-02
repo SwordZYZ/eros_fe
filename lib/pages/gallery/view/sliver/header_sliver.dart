@@ -37,55 +37,65 @@ class GalleryHeaderSliver extends StatelessWidget {
       padding: const EdgeInsets.all(kPadding),
       sliver: MultiSliver(
         children: [
-          SizedBox(
-            height: kHeaderHeight,
-            child: Row(
-              children: [
-                HeroMode(
+          Row(
+            children: [
+              SizedBox(
+                height: kHeaderHeight,
+                child: HeroMode(
                   enabled: _pageState.hideNavigationBtn || isLayoutLarge,
                   child: CoverImage(
                     imageUrl: initGalleryProvider.imgUrl!,
                     heroTag: '${initGalleryProvider.gid}_cover_$tabTag',
                   ),
                 ),
-                Expanded(
-                  child: GetBuilder<GalleryPageController>(
-                      assignId: true,
-                      id: GetIds.PAGE_VIEW_HEADER,
-                      tag: pageCtrlTag,
-                      builder: (logic) {
-                        final _pageState = logic.gState;
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // 标题
-                            Obx(() => GalleryTitle(title: _pageState.mainTitle)),
-                            // 上传用户
-                            GalleryUploader(
+              ),
+              Expanded(
+                child: GetBuilder<GalleryPageController>(
+                  assignId: true,
+                  id: GetIds.PAGE_VIEW_HEADER,
+                  tag: pageCtrlTag,
+                  builder: (logic) {
+                    final _pageState = logic.gState;
+                    return ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: kHeaderHeight,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Obx(
+                                () => GalleryTitle(title: _pageState.mainTitle),
+                              ),
+                              GalleryUploader(
                                 uploader:
-                                    _pageState.galleryProvider?.uploader ?? ''),
-                            const SizedBox(
-                              height: 8,
-                            ),
-
-                            const Spacer(),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: <Widget>[
-                                const Spacer(),
-                                // 收藏按钮
-                                const GalleryFavButton(),
-                                // 阅读按钮
-                                ReadButton(gid: initGalleryProvider.gid ?? '')
-                                    .paddingOnly(right: 6),
-                              ],
-                            ).marginOnly(top: 10),
-                          ],
-                        );
-                      }),
+                                    _pageState.galleryProvider?.uploader ?? '',
+                              ),
+                            ],
+                          ),
+                          OverflowBar(
+                            alignment: MainAxisAlignment.end,
+                            overflowAlignment: OverflowBarAlignment.end,
+                            overflowSpacing: 6,
+                            children: [
+                              const GalleryFavButton(),
+                              ReadButton(
+                                gid: initGalleryProvider.gid ?? '',
+                              ).paddingOnly(
+                                right: GalleryFavButton.horizontalMargin,
+                              ),
+                            ],
+                          ).marginOnly(top: 10),
+                        ],
+                      ),
+                    );
+                  },
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
           GalleryInfoBarSliver(pageController: _controller),
         ],

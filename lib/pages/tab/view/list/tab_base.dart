@@ -296,6 +296,8 @@ Widget buildGallerySliverListSimpleView(
         GalleryItemController.bindToCard(_provider);
 
         return FrameSeparateWidget(
+          // Recycled elements can otherwise paint the previous gallery for a frame.
+          key: ValueKey(_provider.gid ?? _provider),
           index: index,
           placeHolder: const GalleryItemSimplePlaceHolder(),
           child: GalleryItemSimpleWidget(
@@ -475,11 +477,11 @@ class SearchRepository {
 }
 
 class EndIndicator extends StatelessWidget {
-  const EndIndicator({Key? key, required this.pageState, this.loadDataMore})
+  const EndIndicator({Key? key, required this.pageState, this.onRetry})
       : super(key: key);
 
   final PageState pageState;
-  final VoidCallback? loadDataMore;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -500,7 +502,7 @@ class EndIndicator extends StatelessWidget {
                   case PageState.LoadingException:
                   case PageState.LoadingError:
                     return GestureDetector(
-                      onTap: loadDataMore,
+                      onTap: onRetry,
                       child: Column(
                         children: <Widget>[
                           const Icon(

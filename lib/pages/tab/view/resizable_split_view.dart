@@ -14,6 +14,12 @@ class ResizableSplitView extends StatefulWidget {
     this.showRight = false,
   });
 
+  static const minimumIPadLeftWidth = 345.0;
+  static const _minimumPaneWidth = 320.0;
+  static const _dividerWidth = 0.6;
+  static const minimumIPadWidth =
+      minimumIPadLeftWidth + _minimumPaneWidth + _dividerWidth;
+
   static const handleKey = ValueKey('split-view-handle');
 
   static bool isSplitOf(BuildContext context, {bool fallback = true}) =>
@@ -31,8 +37,6 @@ class ResizableSplitView extends StatefulWidget {
 }
 
 class _ResizableSplitViewState extends State<ResizableSplitView> {
-  static const _minPaneWidth = 320.0;
-  static const _dividerWidth = 0.6;
   bool _pressed = false;
   double _dragProportion = 0;
 
@@ -44,16 +48,20 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final travel = width - 2 * _minPaneWidth;
+        const dividerWidth = ResizableSplitView._dividerWidth;
+        final minimumLeft = isIPad
+            ? ResizableSplitView.minimumIPadLeftWidth
+            : ResizableSplitView._minimumPaneWidth;
+        final travel = width - minimumLeft - ResizableSplitView._minimumPaneWidth - dividerWidth;
         final proportion = widget.proportion.isNaN
             ? 0.0
             : widget.proportion.clamp(0.0, 1.0);
-        final splitLeftWidth = travel > 0
-            ? _minPaneWidth + travel * proportion
-            : width / 2;
+        final splitLeftWidth = travel >= 0
+            ? minimumLeft + travel * proportion
+            : (width - dividerWidth) / 2;
         final compactEditor = !widget.split && widget.showRight;
         final leftWidth = widget.split ? splitLeftWidth : width;
-        final rightOffset = widget.split ? splitLeftWidth + _dividerWidth : 0.0;
+        final rightOffset = widget.split ? splitLeftWidth + dividerWidth : 0.0;
         final rightVisible = widget.split || widget.showRight;
 
         return _SplitMode(
@@ -121,7 +129,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
                   left: leftWidth,
                   top: 0,
                   bottom: 0,
-                  width: _dividerWidth,
+                  width: dividerWidth,
                   child: ColoredBox(
                     color: CupertinoDynamicColor.resolve(
                       CupertinoColors.systemGrey4,

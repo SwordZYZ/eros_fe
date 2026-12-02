@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:collection';
 
+import 'package:eros_fe/common/controller/advance_search_controller.dart';
 import 'package:eros_fe/common/controller/quicksearch_controller.dart';
 import 'package:eros_fe/common/controller/tag_trans_controller.dart';
 import 'package:eros_fe/common/global.dart';
@@ -8,6 +10,7 @@ import 'package:eros_fe/common/service/locale_service.dart';
 import 'package:eros_fe/const/const.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/models/base/eh_models.dart';
+import 'package:eros_fe/models/advance_search.dart';
 import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/route/navigator_util.dart';
@@ -17,7 +20,6 @@ import 'package:eros_fe/utils/logger.dart';
 import 'package:eros_fe/utils/vibrate.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 
 import '../fetch_list.dart';
 import 'default_tabview_controller.dart';
@@ -34,14 +36,36 @@ enum ListType {
   init,
 }
 
+typedef _SearchFilters = ({
+  SearchType type,
+  int categories,
+  AdvanceSearch? advanced,
+});
+
 class SearchPageController extends DefaultTabViewController {
   SearchPageController();
+
+  bool _preservePrependPosition = false;
+
+  @override
+  bool get keepPosition => _preservePrependPosition;
+
+  @override
+  void change(List<GalleryProvider>? newState, {RxStatus? status}) {
+    final previousFirst = state?.firstOrNull?.gid;
+    if (!identical(state, newState)) {
+      _preservePrependPosition = previousFirst != null &&
+          newState?.firstOrNull?.gid != previousFirst &&
+          newState?.any((item) => item.gid == previousFirst) == true;
+    }
+    super.change(newState, status: status);
+  }
 
   late bool _autoComplete = false;
   final String tabIndex = 'search_$searchPageCtrlTag';
 
-  bool textIsGalleryUrl = false;
-  String? _jumpToUrl;
+  final _submittedFilters = Rxn<_SearchFilters>();
+  final AdvanceSearchController _advancedSearch = Get.find();
 
   bool get translateSearchHistory => ehSettingService.translateSearchHistory;
   set translateSearchHistory(bool value) =>
@@ -55,10 +79,21 @@ class SearchPageController extends DefaultTabViewController {
 
   bool get textIsNotEmpty => searchTextController.text.isNotEmpty;
 
+  String get _draftSearchText => searchTextController.text.trim();
+
+  String? get _draftGalleryUrl {
+    final draft = _draftSearchText;
+    if (!draft.isURL) return null;
+    return regGalleryUrl.firstMatch(draft)?.group(0) ??
+        regGalleryPageUrl.firstMatch(draft)?.group(0);
+  }
+
+  bool get textIsGalleryUrl => _draftGalleryUrl != null;
+
   String get placeholderText {
     final BuildContext context = Get.context!;
     // logger.t('$searchType');
-    switch (searchType) {
+    switch (_submittedFilters.value?.type ?? searchType) {
       case SearchType.favorite:
         return '${L10n.of(context).search} ${L10n.of(context).tab_favorite}';
       case SearchType.watched:
@@ -78,7 +113,9 @@ class SearchPageController extends DefaultTabViewController {
 
   FocusNode searchFocusNode = FocusNode();
 
-  late DateTime _lastInputCompleteAt; //上次输入完成时间
+  Timer? _suggestionDebounce;
+  int _inputVersion = 0;
+  String _observedInput = '';
 
   final _lastSearchText = ''.obs;
 
@@ -101,17 +138,36 @@ class SearchPageController extends DefaultTabViewController {
 
   @override
   FetchListClient getFetchListClient(FetchParams fetchParams) {
+    final filters = _submittedFilters.value ?? _currentFilters;
     return SearchFetchListClient(
-      fetchParams: fetchParams..galleryListType = _currListType,
-      globalSearch: true,
+      fetchParams: fetchParams
+        ..searchType = filters.type
+        ..galleryListType = _typeMap[filters.type]
+        ..cats = filters.categories
+        ..advanceSearch = filters.advanced,
+      globalSearch: filters.advanced != null,
     );
   }
 
+  _SearchFilters get _currentFilters => (
+        type: searchType,
+        categories: cats ?? ehSettingService.catFilter.value,
+        advanced: _advancedSearch.enableAdvance
+            ? _advancedSearch.advanceSearch.value
+            : null,
+      );
+
   /// 执行搜索
   Future<void> _startSearch({bool clear = true}) async {
+    _invalidateSuggestions();
     resetResultPage();
+    canLoadMore = true;
 
-    searchText = searchTextController.text.trim();
+    // Result cursors belong to the submitted query and filters.
+    searchText = _draftSearchText;
+    _submittedFilters.value = searchText.isEmpty ? null : _currentFilters;
+    lastSearchText = searchText;
+    _autoComplete = false;
 
     if (searchText.isNotEmpty) {
       _addHistory();
@@ -120,8 +176,11 @@ class SearchPageController extends DefaultTabViewController {
         change(state, status: RxStatus.loading());
       }
 
+      final request = fetchData(refresh: true);
+      final token = cancelToken;
       try {
-        final rult = await fetchData(refresh: true);
+        final rult = await request;
+        if (!ownsResultRequest(token)) return;
         if (rult == null) {
           change(null, status: RxStatus.loading());
           return;
@@ -135,114 +194,86 @@ class SearchPageController extends DefaultTabViewController {
 
         change(rult.gallerys ?? [], status: RxStatus.success());
       } catch (err) {
-        change(null, status: RxStatus.error(err.toString()));
+        if (ownsResultRequest(token)) {
+          change(null, status: RxStatus.error(err.toString()));
+        }
       }
     } else {
-      state?.clear();
-      update();
+      listType = ListType.init;
+      change(<GalleryProvider>[], status: RxStatus.empty());
     }
   }
 
   /// 点击键盘完成
   Future<void> onEditingComplete({bool clear = true}) async {
     isBackgroundRefresh = false;
-    if (!(cancelToken?.isCancelled ?? false)) {
-      cancelToken?.cancel();
-    }
     change(state, status: RxStatus.success());
     listType = ListType.gallery;
     await _startSearch(clear: clear);
   }
 
-  /// 延迟搜索
-  Future<void> _delayedSearch() async {
-    searchText = searchTextController.text.trim();
+  void _invalidateSuggestions() {
+    _inputVersion++;
+    _suggestionDebounce?.cancel();
+    qryTags.clear();
+  }
+
+  void _onSearchInputChanged() {
+    final input = searchTextController.text;
+    if (input == _observedInput) return;
+    _observedInput = input;
+    _invalidateSuggestions();
     update([GetIds.SEARCH_CLEAR_BTN]);
-    logger.t(' _delayedSearch');
-    const Duration _duration = Duration(milliseconds: 500);
-    _lastInputCompleteAt = DateTime.now();
-    await Future<void>.delayed(_duration);
 
-    if (lastSearchText.trim() != searchTextController.text.trim() &&
-        DateTime.now().difference(_lastInputCompleteAt) >= _duration) {
-      if (searchTextController.text.trim().isEmpty) {
-        logger.t('ListType to ListType.init');
-        listType = ListType.init;
-        textIsGalleryUrl = false;
-        update([GetIds.SEARCH_CLEAR_BTN]);
-        return;
+    final version = _inputVersion;
+    _suggestionDebounce = Timer(const Duration(milliseconds: 500), () {
+      unawaited(_showSuggestions(input.trim(), version));
+    });
+  }
+
+  Future<void> _showSuggestions(String draft, int version) async {
+    if (isClosed || version != _inputVersion) return;
+    if (draft.isEmpty) {
+      listType = ListType.init;
+      return;
+    }
+
+    lastSearchText = draft;
+    if (_autoComplete) {
+      listType = ListType.gallery;
+      await _startSearch();
+      return;
+    }
+
+    if (listType == ListType.gallery && draft == searchText) return;
+
+    listType = ListType.tag;
+    if (_draftGalleryUrl != null) return;
+
+    final term = draft.split(RegExp(r'[ ;"]')).last;
+    currQryText = term;
+    if (term.isEmpty) return;
+
+    try {
+      final suggestions = await fetchTagSuggestions(term);
+      if (!isClosed && version == _inputVersion) {
+        qryTags.assignAll(suggestions);
       }
-
-      lastSearchText = searchTextController.text.trim();
-
-      if (_autoComplete) {
-        listType = ListType.gallery;
-        _autoComplete = false;
-        return await _startSearch();
-      }
-
-      listType = ListType.tag;
-
-      // url 直接打开
-      if (searchText.isURL && await canLaunchUrlString(searchText)) {
-        if (regGalleryUrl.hasMatch(searchText) ||
-            regGalleryPageUrl.hasMatch(searchText)) {
-          _jumpToUrl = regGalleryUrl.firstMatch(searchText)?.group(0) ??
-              regGalleryPageUrl.firstMatch(searchText)?.group(0);
-          logger.d('_jumpToUrl $_jumpToUrl');
-          textIsGalleryUrl = true;
-        } else {
-          textIsGalleryUrl = false;
-        }
-        update([GetIds.SEARCH_CLEAR_BTN]);
-      } else {
-        textIsGalleryUrl = false;
-        update([GetIds.SEARCH_CLEAR_BTN]);
-      }
-
-      currQryText = searchTextController.text.split(RegExp(r'[ ;"]')).last;
-      logger.d('currQryText $currQryText');
-      if (currQryText.isEmpty) {
-        qryTags([]);
-        return;
-      }
-
-      /// 模糊搜索
-      try {
-        // 中文从翻译库匹配
-        if (localeService.isLanguageCodeZh) {
-          logger.d('isLanguageCodeZh');
-          List<TagTranslat> qryTagsTemp = await tagTransController
-              .getTagTranslatesLike(text: currQryText, limit: 200);
-          if (qryTagsTemp.isNotEmpty) {
-            qryTags.value = qryTagsTemp;
-          }
-        } else {
-          // 其它通过eh的api
-          qryTags.clear();
-          logger.d('tagSuggest $currQryText');
-          List<TagTranslat> tagTranslateList =
-              await Api.tagSuggest(text: currQryText);
-          qryTags.value = tagTranslateList;
-        }
-      } catch (_) {}
-
-      logger.d('_autoComplete $_autoComplete');
-      if (_autoComplete) {
-        listType = ListType.gallery;
-        await _startSearch();
-      }
+    } catch (_) {
+      // The suggestion list was cleared when this input became current.
     }
   }
+
+  Future<List<TagTranslat>> fetchTagSuggestions(String term) =>
+      localeService.isLanguageCodeZh
+          ? tagTransController.getTagTranslatesLike(text: term, limit: 200)
+          : Api.tagSuggest(text: term);
 
   final _typeMap = {
     SearchType.favorite: GalleryListType.favorite,
     SearchType.normal: GalleryListType.gallery,
     SearchType.watched: GalleryListType.watched,
   };
-
-  GalleryListType get _currListType =>
-      _typeMap[searchType] ?? GalleryListType.gallery;
 
   List<String> searchHistory = <String>[].obs;
 
@@ -286,7 +317,7 @@ class SearchPageController extends DefaultTabViewController {
     initSearchText = searchRepository.searchText;
     searchType = searchRepository.searchType;
     _autoComplete = initSearchText?.trim().isNotEmpty ?? false;
-    searchTextController.addListener(_delayedSearch);
+    searchTextController.addListener(_onSearchInputChanged);
     // searchHistory = hiveHelper.getAllSearchHistory();
     super.onReady();
   }
@@ -305,6 +336,8 @@ class SearchPageController extends DefaultTabViewController {
 
   @override
   void onClose() {
+    searchTextController.removeListener(_onSearchInputChanged);
+    _invalidateSuggestions();
     super.onClose();
   }
 
@@ -339,8 +372,9 @@ class SearchPageController extends DefaultTabViewController {
   }
 
   /// tag搜索结果上屏
-  void addQryTag(int index) {
-    final TagTranslat _qry = qryTags[index];
+  void addQryTag(TagTranslat suggestion) {
+    if (!qryTags.contains(suggestion)) return;
+    final _qry = suggestion;
     final String _add = _qry.key.contains(' ')
         ? '${_qry.namespace.trim().shortName}:"${_qry.key}\$"'
         : '${_qry.namespace.trim().shortName}:${_qry.key}\$';
@@ -389,8 +423,9 @@ class SearchPageController extends DefaultTabViewController {
   }
 
   void jumpToGallery() {
-    NavigatorUtil.goGalleryPage(
-      url: _jumpToUrl,
-    );
+    final url = _draftGalleryUrl;
+    if (url != null) {
+      NavigatorUtil.goGalleryPage(url: url);
+    }
   }
 }

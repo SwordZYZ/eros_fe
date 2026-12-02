@@ -4,6 +4,7 @@ import 'package:eros_fe/component/setting_base.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/models/base/eh_models.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -23,7 +24,7 @@ class CustomHostsPage extends StatelessWidget {
     }
 
     return Obx(() {
-      return CupertinoPageScaffold(
+      return EhPageScaffold.menu(
         backgroundColor: !ehTheme.isDarkMode
             ? CupertinoColors.secondarySystemBackground
             : null,

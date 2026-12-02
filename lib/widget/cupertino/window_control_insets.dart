@@ -3,9 +3,12 @@ import 'dart:math' as math;
 
 import 'package:eros_fe/pages/tab/view/resizable_split_view.dart';
 import 'package:eros_fe/route/back_destination_title.dart';
+import 'package:eros_fe/route/navigation_region.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+export 'window_aware_toolbar.dart' show WindowAwareNavigationBar;
 
 class WindowControlInsetsScope extends StatefulWidget {
   const WindowControlInsetsScope({super.key, required this.child});
@@ -171,63 +174,36 @@ class WindowControlInsets extends StatelessWidget {
           ?.insets ??
       EdgeInsets.zero;
 
+  static double leadingOf(BuildContext context) {
+    final insets = of(context);
+    return Directionality.of(context) == TextDirection.ltr
+        ? insets.left
+        : insets.right;
+  }
+
+  static EdgeInsets toolbarPaddingOf(
+    BuildContext context, {
+    EdgeInsets safeArea = EdgeInsets.zero,
+    EdgeInsets minimum = EdgeInsets.zero,
+  }) {
+    final insets = of(context);
+    return EdgeInsets.only(
+      left: math.max(safeArea.left + insets.left, minimum.left),
+      right: math.max(safeArea.right + insets.right, minimum.right),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => builder(context, of(context));
 }
 
-extension WindowAwareNavigationBar on CupertinoNavigationBar {
-  ObstructingPreferredSizeWidget withWindowAwareBackButton({
-    String? backDestination,
-  }) => _WindowAwareNavigationBar(this, backDestination);
-}
-
-class _WindowAwareNavigationBar extends StatelessWidget
-    implements ObstructingPreferredSizeWidget {
-  const _WindowAwareNavigationBar(this.bar, this.backDestination);
-
-  final CupertinoNavigationBar bar;
-  final String? backDestination;
-
-  @override
-  Size get preferredSize => bar.preferredSize;
-
-  @override
-  bool shouldFullyObstruct(BuildContext context) =>
-      bar.shouldFullyObstruct(context);
-
-  @override
-  Widget build(BuildContext context) {
-    final title = bar.middle;
-    BackDestinationTitle.register(context, title is Text ? title.data : null);
-    if (bar.leading != null || !bar.automaticallyImplyLeading) return bar;
-    final label = NavigationBackLabel.of(context, destination: backDestination);
-    final leading = NavigationBackLabel.longTitleButton(label);
-    return WindowAwareNavigationPadding(
-      child: label == null
-          ? bar
-          : CupertinoNavigationBar(
-              previousPageTitle: leading == null ? label : '',
-              leading: leading,
-              automaticallyImplyMiddle: bar.automaticallyImplyMiddle,
-              middle: bar.middle,
-              trailing: bar.trailing,
-              border: bar.border,
-              backgroundColor: bar.backgroundColor,
-              automaticBackgroundVisibility: bar.automaticBackgroundVisibility,
-              enableBackgroundFilterBlur: bar.enableBackgroundFilterBlur,
-              brightness: bar.brightness,
-              padding: NavigationBackLabel.padding(bar.padding, leading),
-              transitionBetweenRoutes: bar.transitionBetweenRoutes,
-              heroTag: bar.heroTag,
-              bottom: bar.bottom,
-            ),
-    );
-  }
-}
-
 class NavigationBackLabel {
   static const longTitleButtonKey = ValueKey('long-navigation-back-title');
-  static String? of(BuildContext context, {String? destination}) {
+  static String? of(
+    BuildContext context, {
+    String? destination,
+    bool checkWidth = true,
+  }) {
     final route = ModalRoute.of(context);
     if (kIsWeb ||
         defaultTargetPlatform != TargetPlatform.iOS ||
@@ -242,22 +218,25 @@ class NavigationBackLabel {
 
     final insets = WindowControlInsets.of(context);
     final media = MediaQuery.of(context);
+    // Native bars outside the shared layout still use a coarse width budget.
+    final budget =
+        (media.size.width - media.padding.horizontal - insets.horizontal) / 3 - 44;
+    return !checkWidth || widthOf(context, title) <= budget ? title : '';
+  }
+
+  static double widthOf(BuildContext context, String label) {
     final painter = TextPainter(
       text: TextSpan(
-        text: title,
+        text: label,
         style: CupertinoTheme.of(context).textTheme.navActionTextStyle,
       ),
       textDirection: Directionality.of(context),
-      textScaler: media.textScaler,
+      textScaler: MediaQuery.textScalerOf(context),
       maxLines: 1,
     )..layout();
-    // Leave room for the current title and trailing actions.
-    final budget =
-        (media.size.width - media.padding.horizontal - insets.horizontal) / 3 -
-        44;
-    final fits = painter.width <= budget;
+    final width = painter.width;
     painter.dispose();
-    return fits ? title : '';
+    return width;
   }
 
   // Cupertino substitutes "Back" for strings longer than 12 characters.
@@ -297,26 +276,36 @@ class NavigationBackLabel {
 }
 
 class WindowAwareNavigationPadding extends StatelessWidget {
-  const WindowAwareNavigationPadding({super.key, required this.child});
+  const WindowAwareNavigationPadding({
+    super.key,
+    this.includeRoot = false,
+    required this.child,
+  });
 
   final Widget child;
+  final bool includeRoot;
 
   @override
   Widget build(BuildContext context) {
     final route = ModalRoute.of(context);
-    if (route == null ||
-        !route.canPop ||
-        (route is PageRoute && route.fullscreenDialog)) {
+    if (!includeRoot &&
+        (route == null ||
+            !route.canPop ||
+            (route is PageRoute && route.fullscreenDialog))) {
       return child;
     }
 
     // Cupertino's toolbar applies horizontal safe-area padding to its built-in
     // back button, including the chevron captured for the route transition.
-    final insets = WindowControlInsets.of(context);
+    final insets = WindowControlInsets.toolbarPaddingOf(context);
     final isLtr = Directionality.of(context) == TextDirection.ltr;
-    final extra = isLtr
-        ? EdgeInsets.only(left: insets.left)
-        : EdgeInsets.only(right: insets.right);
+    final useBothEdges =
+        NavigationRegionScope.maybeOf(context)?.isIPad ?? false;
+    final extra = useBothEdges
+        ? insets
+        : (isLtr
+              ? EdgeInsets.only(left: insets.left)
+              : EdgeInsets.only(right: insets.right));
     final media = MediaQuery.of(context);
     return MediaQuery(
       data: media.copyWith(padding: media.padding + extra),

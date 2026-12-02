@@ -15,6 +15,7 @@ import 'package:eros_fe/pages/tab/controller/group/profile_edit_controller.dart'
 import 'package:eros_fe/pages/tab/fetch_list.dart';
 import 'package:eros_fe/pages/tab/view/tabbar/search_text_dialog.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -78,7 +79,7 @@ class _CustomProfileSettingPageState extends State<CustomProfileSettingPage> {
     final keyboardInset = _editingGroupName
         ? MediaQuery.viewInsetsOf(context).bottom
         : 0.0;
-    final page = CupertinoPageScaffold(
+    final page = EhPageScaffold.menu(
       backgroundColor: CupertinoColors.systemGroupedBackground,
       resizeToAvoidBottomInset: !_editingGroupName,
       navigationBar: CupertinoNavigationBar(

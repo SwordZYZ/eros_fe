@@ -69,19 +69,10 @@ class DefaultTabViewController extends TabViewController {
 
   @override
   Future<void> firstLoad() async {
-    await super.firstLoad();
+    final token = await loadInitialResults();
+    if (token == null || !ownsResultRequest(token)) return;
     lastItemBuildComplete = false;
-
-    try {
-      if (cancelToken?.isCancelled ?? false) {
-        return;
-      }
-      isBackgroundRefresh = true;
-      await reloadData();
-    } catch (_) {
-    } finally {
-      isBackgroundRefresh = false;
-    }
+    await refreshInitialResults(token);
   }
 
   FetchListClient getFetchListClient(FetchParams fetchParams) {
@@ -91,13 +82,13 @@ class DefaultTabViewController extends TabViewController {
   @override
   Future<GalleryList?> fetchData({bool refresh = false}) async {
     final int _catNum = ehSettingService.catFilter.value;
-    cancelToken = CancelToken();
+    final token = cancelToken = CancelToken();
 
     final fetchConfig = FetchParams(
       cats: cats ?? _catNum,
       toplist: currToplist,
       refresh: refresh,
-      cancelToken: cancelToken,
+      cancelToken: token,
       searchType: searchType,
       searchText: searchText,
     );
@@ -108,7 +99,7 @@ class DefaultTabViewController extends TabViewController {
       FetchListClient fetchListClient = getFetchListClient(fetchConfig);
       final GalleryList? rult = await fetchListClient.fetch();
 
-      if (cancelToken?.isCancelled ?? false) {
+      if (!ownsResultRequest(token)) {
         return null;
       }
 
@@ -123,11 +114,13 @@ class DefaultTabViewController extends TabViewController {
       tagController.addAllSimpleTag(_list);
       return rult;
     } on EhError catch (eherror) {
+      if (!ownsResultRequest(token)) return null;
       logger.e('type:${eherror.type}\n${eherror.message}');
       showToast(eherror.message);
       pageState = PageState.LoadingError;
       rethrow;
     } on Exception catch (e) {
+      if (!ownsResultRequest(token)) return null;
       pageState = PageState.LoadingError;
       rethrow;
     }
@@ -135,8 +128,10 @@ class DefaultTabViewController extends TabViewController {
 
   @override
   Future<void> reloadData() async {
-    await super.reloadData();
-    lastItemBuildComplete = false;
+    final refresh = super.reloadData();
+    final token = cancelToken;
+    await refresh;
+    if (ownsResultRequest(token)) lastItemBuildComplete = false;
   }
 
   @override
@@ -194,11 +189,8 @@ class DefaultTabViewController extends TabViewController {
 
   @override
   Future<void> loadDataMore() async {
-    // 增加延时 避免build期间进行 setState
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-
-    super.loadDataMore();
     lastItemBuildComplete = false;
+    await super.loadDataMore();
   }
 
   @override

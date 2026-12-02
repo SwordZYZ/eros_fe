@@ -3,6 +3,7 @@ import 'package:eros_fe/component/setting_base.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/setting/webview/mode.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 import 'package:sliver_tools/sliver_tools.dart';
@@ -17,7 +18,7 @@ class ProxyPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final String _title = L10n.of(context).proxy;
 
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       backgroundColor: CupertinoColors.systemGroupedBackground,
       navigationBar: CupertinoNavigationBar(
         padding: const EdgeInsetsDirectional.only(start: 0),

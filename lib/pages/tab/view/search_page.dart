@@ -1,4 +1,4 @@
-import 'dart:math';
+import 'dart:math' show min;
 
 import 'package:blur/blur.dart';
 import 'package:eros_fe/common/controller/tag_trans_controller.dart';
@@ -12,6 +12,7 @@ import 'package:eros_fe/pages/tab/view/gallery_base.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/route/back_destination_title.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:eros_fe/widget/cupertino/scroll_to_top_title.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:extended_sliver/extended_sliver.dart';
@@ -42,58 +43,6 @@ enum SearchMenuEnum {
   addToQuickSearch,
 }
 
-enum _SearchToolbarSlot { back, title, actions }
-
-class _SearchToolbarLayout extends MultiChildLayoutDelegate {
-  _SearchToolbarLayout(this.textDirection);
-
-  final TextDirection textDirection;
-
-  @override
-  void performLayout(Size size) {
-    final back = layoutChild(
-      _SearchToolbarSlot.back,
-      BoxConstraints.loose(size),
-    );
-    final actions = layoutChild(
-      _SearchToolbarSlot.actions,
-      BoxConstraints(maxWidth: size.width - back.width, maxHeight: size.height),
-    );
-    final sideWidth = max(back.width, actions.width) + 6;
-    final title = layoutChild(
-      _SearchToolbarSlot.title,
-      BoxConstraints(
-        maxWidth: max(0, size.width - 2 * sideWidth),
-        maxHeight: size.height,
-      ),
-    );
-
-    final ltr = textDirection == TextDirection.ltr;
-    positionChild(
-      _SearchToolbarSlot.back,
-      Offset(
-        ltr ? 0 : size.width - back.width,
-        (size.height - back.height) / 2,
-      ),
-    );
-    positionChild(
-      _SearchToolbarSlot.actions,
-      Offset(
-        ltr ? size.width - actions.width : 0,
-        (size.height - actions.height) / 2,
-      ),
-    );
-    positionChild(
-      _SearchToolbarSlot.title,
-      Offset((size.width - title.width) / 2, (size.height - title.height) / 2),
-    );
-  }
-
-  @override
-  bool shouldRelayout(_SearchToolbarLayout oldDelegate) =>
-      textDirection != oldDelegate.textDirection;
-}
-
 class GallerySearchPage extends StatefulWidget {
   const GallerySearchPage({super.key});
 
@@ -119,10 +68,7 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
       controller = Get.find<SearchPageController>(tag: _tag);
     } else {
       logger.d('put SearchPageController $_tag');
-      controller = Get.put(
-        SearchPageController(),
-        tag: _tag,
-      );
+      controller = Get.put(SearchPageController(), tag: _tag);
     }
 
     // controller.initStateAddPostFrameCallback(context);
@@ -134,12 +80,11 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
     Get.delete<SearchPageController>(tag: _tag);
   }
 
-  CupertinoNavigationBar getNavigationBar(
+  ObstructingPreferredSizeWidget getNavigationBar(
     BuildContext context, {
     double? backInset,
     bool paginationBySearchField = false,
   }) {
-    final inset = backInset ?? _backInset(context);
     BackDestinationTitle.register(context, controller.placeholderText);
     final backLabel = NavigationBackLabel.of(context);
     final leading = NavigationBackLabel.longTitleButton(backLabel);
@@ -157,78 +102,48 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
       context,
       showPagination: !paginationBySearchField,
     );
-    if (inset == 0) {
-      return CupertinoNavigationBar(
-        previousPageTitle: leading == null ? backLabel : '',
-        leading: leading,
-        padding: NavigationBackLabel.padding(
-          const EdgeInsetsDirectional.only(end: 10), leading,
-        ),
-        border: null,
-        middle: title,
-        transitionBetweenRoutes: false,
+    final inset = backInset ?? _backInset(context);
+    const padding = EdgeInsetsDirectional.only(end: 10);
+    if (WindowAwareToolbar.isEnabled(context) || inset > 0) {
+      return WindowAwareToolbar(
+        enabled: true,
+        useNavigationBackLabel: true,
+        title: inset == 0
+            ? title
+            : LayoutBuilder(
+                builder: (context, constraints) => FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth / _minimumTitleScale,
+                    ),
+                    child: title,
+                  ),
+                ),
+              ),
         trailing: trailing,
+        padding: padding,
+        transitionBetweenRoutes: false,
+        appearance: const CupertinoNavigationBar(border: null),
       );
     }
 
     return CupertinoNavigationBar(
-      automaticallyImplyMiddle: false,
-      padding: EdgeInsetsDirectional.zero,
-      // Use the full bar width so the title can reserve equal space on each side.
-      leading: CustomMultiChildLayout(
-        delegate: _SearchToolbarLayout(Directionality.of(context)),
-        children: [
-          LayoutId(
-            id: _SearchToolbarSlot.back,
-            child: Padding(
-              padding: EdgeInsetsDirectional.only(start: inset),
-              child: leading ?? CupertinoNavigationBarBackButton(
-                previousPageTitle: backLabel,
-              ),
-            ),
-          ),
-          LayoutId(
-            id: _SearchToolbarSlot.title,
-            child: Semantics(
-              header: true,
-              child: DefaultTextStyle(
-                style: CupertinoTheme.of(context).textTheme.navTitleTextStyle,
-                child: LayoutBuilder(
-                  builder: (context, constraints) => FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: constraints.maxWidth / _minimumTitleScale,
-                      ),
-                      child: title,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          LayoutId(
-            id: _SearchToolbarSlot.actions,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(end: 10),
-              child: trailing,
-            ),
-          ),
-        ],
-      ),
+      previousPageTitle: leading == null ? backLabel : '',
+      leading: leading,
+      padding: NavigationBackLabel.padding(padding, leading),
       border: null,
+      middle: title,
       transitionBetweenRoutes: false,
+      trailing: trailing,
     );
   }
 
   double _backInset(BuildContext context) {
-    final insets = WindowControlInsets.of(context);
-    final startInset = Directionality.of(context) == TextDirection.ltr
-        ? insets.left
-        : insets.right;
     final route = ModalRoute.of(context);
-    return route?.canPop == true && !(route is PageRoute && route.fullscreenDialog)
-        ? startInset
+    return route?.canPop == true &&
+            !(route is PageRoute && route.fullscreenDialog)
+        ? WindowControlInsets.leadingOf(context)
         : 0.0;
   }
 
@@ -341,7 +256,7 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
           if (controller.listType != ListType.tag) {
             return EndIndicator(
               pageState: controller.pageState,
-              loadDataMore: controller.loadDataMore,
+              onRetry: controller.retryPageLoad,
             );
           } else {
             return SliverSafeArea(
@@ -361,11 +276,14 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
                             CupertinoColors.inactiveGray, context),
                       ).paddingOnly(right: 8),
                       Expanded(
-                        child: Text(
-                          '${L10n.of(context).search} ${controller.searchText}',
+                      child: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: controller.searchTextController,
+                        builder: (context, value, _) => Text(
+                          '${L10n.of(context).search} ${value.text.trim()}',
                           maxLines: 1,
                           softWrap: true,
                           overflow: TextOverflow.ellipsis,
+                        ),
                         ),
                       ),
                     ],
@@ -568,16 +486,17 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
     return SliverList(
       delegate: SliverChildBuilderDelegate(
         (BuildContext context, int index) {
-          final _text = controller.qryTags[index].fullTagText ?? '';
+          final suggestion = controller.qryTags[index];
+          final _text = suggestion.fullTagText ?? '';
           // 开启tag翻译的是情况才去查询翻译
           final _tagRults = controller.isTagTranslat
-              ? controller.qryTags[index].fullTagTranslate
+              ? suggestion.fullTagTranslate
               : null;
 
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {
-              controller.addQryTag(index);
+              controller.addQryTag(suggestion);
             },
             child: _tagItem(
               input: controller.currQryText,

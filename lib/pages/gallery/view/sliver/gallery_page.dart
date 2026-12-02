@@ -11,6 +11,8 @@ import 'package:eros_fe/pages/gallery/view/const.dart';
 import 'package:eros_fe/pages/gallery/view/gallery_widget.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/gallery_page_sliver.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/utils/toast.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -124,16 +126,10 @@ class GalleryNavigationBar extends StatelessWidget {
     BackDestinationTitle.register(context, pageState.mainTitle);
     final backLabel = NavigationBackLabel.of(context);
     final leading = NavigationBackLabel.longTitleButton(backLabel);
-    final navigationBar = CupertinoSliverNavigationBar(
-      previousPageTitle: leading == null ? backLabel : '',
-      leading: leading,
-      padding: NavigationBackLabel.padding(
-        const EdgeInsetsDirectional.only(end: 10), leading,
-      ),
-      largeTitle: showLargeSubtitle
-          ? const _GallerySubtitle()
-          : const SizedBox.shrink(),
-      middle: Obx(
+    final subtitle = showLargeSubtitle
+        ? const _GallerySubtitle()
+        : const SizedBox.shrink();
+    final title = Obx(
         () {
           Widget coverOpacity = AnimatedOpacity(
             opacity: pageState.hideNavigationBtn ? 0.0 : 1.0,
@@ -153,8 +149,8 @@ class GalleryNavigationBar extends StatelessWidget {
 
           return coverOpacity;
         },
-      ),
-      trailing: Obx(() {
+      );
+    final actions = Obx(() {
         bool isRefresh = false;
         Widget buttons = Row(
           key: const ValueKey('buttons'),
@@ -201,21 +197,31 @@ class GalleryNavigationBar extends StatelessWidget {
                 controller.addTag(context);
               },
             ),
-            CupertinoButton(
-              padding: const EdgeInsets.only(bottom: 4),
-              minSize: 38,
-              child: const MouseRegionClick(
-                child: Icon(CupertinoIcons.share, size: 26),
+            Builder(
+              builder: (buttonContext) => CupertinoButton(
+                padding: const EdgeInsets.only(bottom: 4),
+                minSize: 38,
+                child: const MouseRegionClick(
+                  child: Icon(CupertinoIcons.share, size: 26),
+                ),
+                onPressed: provider == null
+                    ? null
+                    : () async {
+                        final box = buttonContext.findRenderObject() as RenderBox;
+                        final origin = box.localToGlobal(Offset.zero) & box.size;
+                        final uri = Uri.parse(
+                          '${Api.getBaseUrl()}/g/${provider.gid}/${provider.token}',
+                        );
+                        try {
+                          await SharePlus.instance.share(
+                            ShareParams(uri: uri, sharePositionOrigin: origin),
+                          );
+                        } catch (error, stack) {
+                          logger.e('Gallery share failed', error: error, stackTrace: stack);
+                          showToast(error.toString());
+                        }
+                      },
               ),
-              onPressed: () {
-                if (provider == null) {
-                  return;
-                }
-                final String _url =
-                    '${Api.getBaseUrl()}/g/${provider.gid}/${provider.token}';
-                logger.d('share $_url');
-                Share.share(_url);
-              },
             ),
           ],
         );
@@ -236,10 +242,35 @@ class GalleryNavigationBar extends StatelessWidget {
         );
 
         return gt;
-      }),
-    );
+      });
 
-    return WindowAwareNavigationPadding(child: navigationBar);
+    if (WindowAwareToolbar.isEnabled(context) ||
+        WindowControlInsets.of(context).horizontal > 0) {
+      return CupertinoSliverNavigationBar(
+        automaticallyImplyLeading: false,
+        automaticallyImplyTitle: false,
+        padding: EdgeInsetsDirectional.zero,
+        largeTitle: subtitle,
+        middle: const SizedBox.shrink(),
+        leading: WindowAwareToolbarContent(
+          title: title,
+          trailing: actions,
+          useNavigationBackLabel: true,
+          padding: const EdgeInsetsDirectional.only(end: 10),
+        ),
+      );
+    }
+
+    return CupertinoSliverNavigationBar(
+      previousPageTitle: leading == null ? backLabel : '',
+      leading: leading,
+      padding: NavigationBackLabel.padding(
+        const EdgeInsetsDirectional.only(end: 10), leading,
+      ),
+      largeTitle: subtitle,
+      middle: title,
+      trailing: actions,
+    );
   }
 }
 

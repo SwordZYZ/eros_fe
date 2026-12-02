@@ -8,9 +8,9 @@ import 'package:get/get.dart';
 
 /// 收藏操作处理类
 class GalleryFavButton extends StatelessWidget {
-  const GalleryFavButton({
-    Key? key,
-  }) : super(key: key);
+  const GalleryFavButton({Key? key}) : super(key: key);
+
+  static const horizontalMargin = 10.0;
 
   GalleryFavController get _favController => Get.find(tag: pageCtrlTag);
 
@@ -23,23 +23,26 @@ class GalleryFavButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Container(
-              height: 14,
-              padding: const EdgeInsets.only(right: 4),
-              child: Text(
-                _favController.isFav ? _favController.favTitle : '',
-                style: const TextStyle(
-                  fontSize: 11,
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Text(
+                  _favController.isFav ? _favController.favTitle : '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11),
                 ),
               ),
             ),
             if (_favController.isFav)
-              FaIcon(FontAwesomeIcons.solidHeart,
+              FaIcon(
+                FontAwesomeIcons.solidHeart,
                 color: ThemeColors.favColor[_favController.favcat],
                 size: iconSize,
               )
             else
-              const FaIcon(FontAwesomeIcons.heart,
+              const FaIcon(
+                FontAwesomeIcons.heart,
                 color: CupertinoColors.systemGrey,
                 size: iconSize,
               ),
@@ -49,6 +52,7 @@ class GalleryFavButton extends StatelessWidget {
     });
 
     final Widget _loadIcon = Row(
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Container(
           height: 16,
@@ -56,23 +60,21 @@ class GalleryFavButton extends StatelessWidget {
           child: const Text(
             // L10n.of(context).processing,
             '',
-            style: TextStyle(
-              fontSize: 11,
-            ),
+            style: TextStyle(fontSize: 11),
           ),
         ),
-        const CupertinoActivityIndicator(
-          radius: 10.0,
-        ),
+        const CupertinoActivityIndicator(radius: 10.0),
       ],
     );
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      child: Obx(() => Container(
-            margin: const EdgeInsets.only(right: 10, left: 10),
-            child: _favController.isLoading ? _loadIcon : favIcon,
-          )),
+      child: Obx(
+        () => Container(
+          margin: const EdgeInsets.symmetric(horizontal: horizontalMargin),
+          child: _favController.isLoading ? _loadIcon : favIcon,
+        ),
+      ),
       onTap: () => _favController.tapFav(),
       onLongPress: () => _favController.longTapFav(),
     );

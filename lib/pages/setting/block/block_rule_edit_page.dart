@@ -2,6 +2,7 @@ import 'package:eros_fe/common/controller/block_controller.dart';
 import 'package:eros_fe/component/setting_base.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 import 'package:sliver_tools/sliver_tools.dart';
@@ -27,7 +28,7 @@ class BlockRuleEditPage extends GetView<BlockController> {
     controller.blockRuleTextEditingController.text = blockRule.ruleText ?? '';
     controller.currentEnableRegex = blockRule.enableRegex ?? false;
 
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       backgroundColor: CupertinoColors.systemGroupedBackground,
       navigationBar: CupertinoNavigationBar(
         middle: Text(title),

@@ -1,6 +1,7 @@
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -18,7 +19,7 @@ class LoginPage extends GetView<LoginController> {
       color: CupertinoColors.placeholderText,
     );
 
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       backgroundColor: !ehTheme.isDarkMode
           ? CupertinoColors.secondarySystemBackground
           : null,

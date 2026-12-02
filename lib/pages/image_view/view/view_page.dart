@@ -1,3 +1,4 @@
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:archive_async/archive_async.dart';
 import 'package:eros_fe/const/const.dart';
 import 'package:eros_fe/extension.dart';
@@ -362,53 +363,72 @@ class _DoublePageViewState extends State<DoublePageView> {
 
 ///  显示顶栏 底栏 slider等
 class ImagePlugins extends GetView<ViewExtController> {
-  const ImagePlugins({
-    super.key,
-    required this.child,
-  });
+  const ImagePlugins({super.key, required this.child});
 
   final Widget child;
 
-  ViewExtState get vState => controller.vState;
-
   @override
   Widget build(BuildContext context) {
-    vState.bottomBarHeight = context.mediaQueryPadding.bottom +
-        kBottomBarHeight +
-        kSliderBarHeight +
-        (vState.showThumbList ? kThumbListViewHeight : 0);
-
     return Stack(
       alignment: Alignment.center,
       children: [
         child,
         GetBuilder<ViewExtController>(
           id: idViewBar,
-          builder: (logic) {
-            return Stack(
-              children: [
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: AnimatedSlide(
-                    curve: Curves.fastOutSlowIn,
-                    duration: const Duration(milliseconds: 300),
-                    offset: logic.vState.showBar
-                        ? Offset.zero
-                        : const Offset(0, -1),
-                    child: const ViewTopBar(),
+          builder: (logic) => LayoutBuilder(
+            builder: (context, constraints) {
+              final insets = WindowAwareToolbarOverlay.horizontalInsetsOf(
+                context,
+                ViewTopBar.horizontalMargin,
+              );
+              final settingsInset =
+                  Directionality.of(context) == TextDirection.ltr
+                  ? insets.right
+                  : insets.left;
+              final showTopActions = ViewTopBar.canShowTopActions(
+                context,
+                constraints.maxWidth,
+                insets,
+                logic.vState.fileCount,
+              );
+              return Stack(
+                children: [
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: AnimatedSlide(
+                      curve: Curves.fastOutSlowIn,
+                      duration: const Duration(milliseconds: 300),
+                      offset: logic.vState.showBar
+                          ? Offset.zero
+                          : const Offset(0, -1),
+                      child: ViewTopBar(
+                        horizontalInsets: insets,
+                        showTopActions: showTopActions,
+                      ),
+                    ),
                   ),
-                ),
-                AnimatedPositioned(
-                  curve: Curves.fastOutSlowIn,
-                  duration: const Duration(milliseconds: 300),
-                  bottom: logic.vState.bottomBarOffset,
-                  child: const ViewBottomBar(),
-                ),
-              ],
-            );
-          },
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: AnimatedSlide(
+                      curve: Curves.fastOutSlowIn,
+                      duration: const Duration(milliseconds: 300),
+                      offset: logic.vState.showBar
+                          ? Offset.zero
+                          : const Offset(0, 1),
+                      child: ViewBottomBar(
+                        showActions: !showTopActions,
+                        actionInset: settingsInset,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ],
     );

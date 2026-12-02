@@ -56,6 +56,8 @@ class EhSliverList extends StatelessWidget {
           // );
 
           return FrameSeparateWidget(
+            // Recycled elements can otherwise paint the previous gallery for a frame.
+            key: ValueKey(_provider.gid ?? _provider),
             index: index,
             placeHolder: const GalleryItemPlaceHolder(),
             child: GalleryItemWidget(
@@ -109,6 +111,8 @@ Widget buildGallerySliverListView(
         // );
 
         return FrameSeparateWidget(
+          // Recycled elements can otherwise paint the previous gallery for a frame.
+          key: ValueKey(_provider.gid ?? _provider),
           index: index,
           placeHolder: const GalleryItemPlaceHolder(),
           child: GalleryItemWidget(

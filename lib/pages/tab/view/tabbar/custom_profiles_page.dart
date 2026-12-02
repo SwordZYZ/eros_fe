@@ -110,7 +110,7 @@ class CustomProfilesPage extends GetView<CustomTabbarController> {
         controller.reorderable = false;
         return true;
       },
-      child: EhPageScaffold(
+      child: EhPageScaffold.menu(
         backgroundColor: CupertinoColors.systemGroupedBackground,
         navigationBar: CupertinoNavigationBar(
           middle: Text(L10n.of(context).group),

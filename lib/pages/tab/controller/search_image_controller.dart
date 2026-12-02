@@ -54,23 +54,24 @@ class SearchImageController extends DefaultTabViewController {
       change(state, status: RxStatus.loading());
     }
 
+    final request = fetchData(refresh: true);
+    final token = cancelToken;
     try {
       logger.d('startSearch');
-      final rult = await fetchData(refresh: true);
+      final rult = await request;
+      if (!ownsResultRequest(token)) return;
       if (rult == null) {
         change(null, status: RxStatus.loading());
         return;
       }
 
-      nextGid = rult.nextGid;
-      prevGid = rult.prevGid;
-      nextPage = rult.nextPage;
-      prevPage = rult.prevPage;
-      maxPage = rult.maxPage;
+      setResultPage(rult);
 
       change(rult.gallerys ?? [], status: RxStatus.success());
     } catch (err) {
-      change(null, status: RxStatus.error(err.toString()));
+      if (ownsResultRequest(token)) {
+        change(null, status: RxStatus.error(err.toString()));
+      }
     }
   }
 
@@ -81,17 +82,17 @@ class SearchImageController extends DefaultTabViewController {
 
   @override
   Future<GalleryList?> fetchData({bool refresh = false}) async {
-    cancelToken = CancelToken();
+    final token = cancelToken = CancelToken();
 
     pageState = PageState.Loading;
 
     try {
-      final GalleryList? rult = await searchImage(
+      final GalleryList? rult = await requestImageResults(
         imagePath,
-        cancelToken: cancelToken,
+        token,
       );
 
-      if (cancelToken?.isCancelled ?? false) {
+      if (!ownsResultRequest(token)) {
         return null;
       }
 
@@ -106,15 +107,20 @@ class SearchImageController extends DefaultTabViewController {
       tagController.addAllSimpleTag(_list);
       return rult;
     } on EhError catch (eherror) {
+      if (!ownsResultRequest(token)) return null;
       logger.e('type:${eherror.type}\n${eherror.message}');
       showToast(eherror.message);
       pageState = PageState.LoadingError;
       rethrow;
     } on Exception catch (e) {
+      if (!ownsResultRequest(token)) return null;
       pageState = PageState.LoadingError;
       rethrow;
     }
   }
+
+  Future<GalleryList?> requestImageResults(String path, CancelToken token) =>
+      searchImage(path, cancelToken: token);
 
   Future<bool> _checkPermission(BuildContext context) async {
     Future<bool?> _jumpToAppSettings(BuildContext context) async {

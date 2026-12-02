@@ -1,4 +1,5 @@
 import 'package:collection/collection.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:eros_fe/common/controller/localfav_controller.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/network/request.dart';
@@ -24,20 +25,24 @@ class FavoriteSubListController extends TabViewController {
 
   @override
   Future<GalleryList?> fetchData({bool refresh = false}) async {
-    await super.fetchData();
+    final setup = super.fetchData();
+    final token = cancelToken;
+    await setup;
+    if (!ownsResultRequest(token)) return null;
     if (favcat != 'l') {
       // 网络收藏夹
-      final GalleryList? result = await getGallery(
-        favcat: favcat,
-        refresh: refresh,
-        cancelToken: cancelToken,
-        galleryListType: GalleryListType.favorite,
-      );
+      final selector = _favoriteSelectorController;
+      final categoryRequest = selector?.beginCategoryRequest();
+      final result = await requestFavoriteResults(favcat, refresh, token);
 
       logger.t(
           'favcat $favcat, result prev:${result?.prevPage} next:${result?.nextPage}, max:${result?.maxPage}');
 
-      _favoriteSelectorController?.addAllFavList(result?.favList ?? []);
+      if (!ownsResultRequest(token)) return null;
+      final categories = result?.favList;
+      if (selector != null && categoryRequest != null && categories != null) {
+        selector.applyCategoryResponse(categoryRequest, categories);
+      }
 
       return result;
     } else {
@@ -48,6 +53,17 @@ class FavoriteSubListController extends TabViewController {
       return Future<GalleryList>.value(GalleryList(gallerys: localFav));
     }
   }
+
+  Future<GalleryList?> requestFavoriteResults(
+    String category,
+    bool refresh,
+    CancelToken? token,
+  ) => getGallery(
+    favcat: category,
+    refresh: refresh,
+    cancelToken: token,
+    galleryListType: GalleryListType.favorite,
+  );
 
   @override
   Future<GalleryList?> fetchMoreData() async {

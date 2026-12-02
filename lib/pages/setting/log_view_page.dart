@@ -7,6 +7,7 @@ import 'package:eros_fe/common/controller/log_controller.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
@@ -212,7 +213,7 @@ class _LogViewPageState extends State<LogViewPage> {
   Widget build(BuildContext context) {
     final logFile = logService.logFiles[widget.index];
 
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       backgroundColor: !ehTheme.isDarkMode
           ? CupertinoColors.secondarySystemBackground
           : null,

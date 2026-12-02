@@ -61,7 +61,7 @@ class _FavoriteSubPageState extends State<FavoriteSubPage>
         Obx(() {
           return EndIndicator(
             pageState: _favoriteSubListController.pageState,
-            loadDataMore: _favoriteSubListController.loadDataMore,
+            onRetry: _favoriteSubListController.retryPageLoad,
           );
         }),
       ],

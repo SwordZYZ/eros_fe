@@ -1,3 +1,4 @@
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 
 class DownloadLabelsView extends StatelessWidget {
@@ -5,7 +6,7 @@ class DownloadLabelsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       navigationBar: CupertinoNavigationBar(),
       child: Container(),
     );

@@ -216,7 +216,7 @@ void main() {
       );
       final sourceCenter = tester.getCenter(sourceBar).dx;
       if (_narrowSearch) {
-        expect(tester.getSize(sourceBar).width, 320);
+        expect(tester.getSize(sourceBar).width, ResizableSplitView.minimumIPadLeftWidth);
         expect(L10n.current.tab_favorite, 'Favorites');
       }
       await tester.tap(search);

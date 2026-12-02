@@ -154,10 +154,14 @@ class GalleryItemWidget extends StatelessWidget {
                             // 评分
                             Expanded(
                               child: Obx(() {
-                                return _Rating(
-                                  rating: itemController.rating,
-                                  ratingFallBack: itemController.ratingFallBack,
-                                  colorRating: itemController.colorRating,
+                                return FittedBox(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  fit: BoxFit.scaleDown,
+                                  child: _Rating(
+                                    rating: itemController.rating,
+                                    ratingFallBack: itemController.ratingFallBack,
+                                    colorRating: itemController.colorRating,
+                                  ),
                                 );
                               }),
                             ),
@@ -190,10 +194,15 @@ class GalleryItemWidget extends StatelessWidget {
 
                             // 上传时间
                             Expanded(
+                              child: FittedBox(
+                                alignment: AlignmentDirectional.centerEnd,
+                                fit: BoxFit.scaleDown,
                                 child: PostTime(
-                              postTime: galleryProvider.postTime,
-                              expunged: galleryProvider.expunged,
-                            )),
+                                  postTime: galleryProvider.postTime,
+                                  expunged: galleryProvider.expunged,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ],
@@ -445,7 +454,7 @@ class _FavcatIcon extends StatelessWidget {
     return Container(
       child: favCat.isNotEmpty
           ? Container(
-              padding: const EdgeInsets.only(bottom: 2, right: 2, left: 2),
+              padding: const EdgeInsets.only(bottom: 2, right: 4, left: 2),
               child: FaIcon(FontAwesomeIcons.solidHeart,
                 size: 12,
                 color: ThemeColors.favColor[favCat],
@@ -469,30 +478,19 @@ class _Rating extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: <Widget>[
-        Container(
-          padding: const EdgeInsets.fromLTRB(0, 0, 4, 0),
-          child: StaticRatingBar(
-            size: 16.0,
-            rate: ratingFallBack ?? 0,
-            radiusRatio: 1.5,
-            colorLight: ThemeColors.colorRatingMap[colorRating?.trim() ?? 'ir'],
-            colorDark: CupertinoDynamicColor.resolve(
-                CupertinoColors.systemGrey3, Get.context!),
-          ),
+    return Padding(
+      padding: const EdgeInsets.only(right: 2),
+      child: StaticRatingBar(
+        size: 16.0,
+        rate: ratingFallBack ?? 0,
+        radiusRatio: 1.5,
+        colorLight: ThemeColors.colorRatingMap[colorRating?.trim() ?? 'ir'],
+        colorDark: CupertinoDynamicColor.resolve(
+          CupertinoColors.systemGrey3,
+          Get.context!,
         ),
-        // Text(
-        //   rating?.toString() ?? '',
-        //   style: TextStyle(
-        //     fontSize: 11,
-        //     color: CupertinoDynamicColor.resolve(
-        //         CupertinoColors.systemGrey, Get.context!),
-        //   ),
-        // ),
-      ],
-    ).paddingOnly(right: 4);
+      ),
+    );
   }
 }
 

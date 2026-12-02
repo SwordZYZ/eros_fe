@@ -3,6 +3,7 @@ import 'dart:io' as io;
 import 'package:eros_fe/const/const.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/utils/logger.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
@@ -24,7 +25,7 @@ class WebLoginViewIn extends StatelessWidget {
         useHybridComposition: true,
         allowsInlineMediaPlayback: true);
 
-    final CupertinoPageScaffold cpf = CupertinoPageScaffold(
+    final EhPageScaffold cpf = EhPageScaffold.menu(
       navigationBar: CupertinoNavigationBar(
         middle: Text(title),
         transitionBetweenRoutes: false,

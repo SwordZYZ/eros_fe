@@ -8,6 +8,7 @@ import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/pages/setting/controller/web_setting_controller.dart';
 import 'package:eros_fe/utils/logger.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -35,7 +36,7 @@ class InWebMySetting extends StatelessWidget {
 
     logger.d('httpHeaders: $httpHeaders');
 
-    final CupertinoPageScaffold cpf = CupertinoPageScaffold(
+    final EhPageScaffold cpf = EhPageScaffold.menu(
       navigationBar: CupertinoNavigationBar(
         padding: const EdgeInsetsDirectional.only(end: 6),
         middle: Text(L10n.of(context).ehentai_settings),

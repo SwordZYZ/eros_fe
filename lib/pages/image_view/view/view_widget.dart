@@ -10,12 +10,13 @@ import 'package:eros_fe/index.dart';
 import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_page_controller.dart';
 import 'package:eros_fe/pages/image_view/controller/view_state.dart';
-import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:eros_fe/widget/image/extended_saf_image_privider.dart';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show MatrixUtils;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -912,73 +913,105 @@ class _ViewLoadingOld extends StatelessWidget {
 }
 
 class ViewTopBar extends GetView<ViewExtController> {
-  const ViewTopBar({super.key});
+  const ViewTopBar({
+    super.key,
+    required this.horizontalInsets,
+    required this.showTopActions,
+  });
+
+  static const horizontalMargin = 16.0;
+  static const _counterStyle = TextStyle(color: CupertinoColors.systemGrey6);
+  static const _trailingButtonCount = 2;
+
+  final EdgeInsets horizontalInsets;
+  final bool showTopActions;
+
+  static bool canShowTopActions(
+    BuildContext context,
+    double width,
+    EdgeInsets insets,
+    int pageCount,
+  ) {
+    if (!context.isTablet && !WindowAwareToolbar.isEnabled(context)) {
+      return false;
+    }
+    final counter = TextPainter(
+      text: TextSpan(
+        text: '$pageCount/$pageCount',
+        style: counterStyleOf(context),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final start = rtl ? insets.right : insets.left;
+    final end = rtl ? insets.left : insets.right;
+    final minimumWidth = WindowAwareToolbarContent.minimumCenteredWidth(
+      titleWidth: counter.width,
+      leadingWidth: start + kTopBarButtonHeight,
+      trailingWidth:
+          end +
+          _trailingButtonCount * kTopBarButtonHeight +
+          ControllerButtonBar.buttonCount * ControllerButtonBar.buttonWidth,
+    );
+    counter.dispose();
+    return width >= minimumWidth;
+  }
+
+  static TextStyle counterStyleOf(BuildContext context) =>
+      DefaultTextStyle.of(context).style.merge(_counterStyle);
 
   @override
   Widget build(BuildContext context) {
-    final safeArea = MediaQuery.viewPaddingOf(context);
-    final gestures = MediaQuery.systemGestureInsetsOf(context);
-    final top = math.max(safeArea.top, gestures.top);
-    const horizontalMargin = 16.0;
-
-    return WindowControlInsets(
-      builder: (context, windowInsets) =>
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              math.max(safeArea.left + windowInsets.left, gestures.left) +
-                  horizontalMargin,
-              top,
-              math.max(safeArea.right + windowInsets.right, gestures.right) +
-                  horizontalMargin,
-              0,
-            ),
-            child: NavigationToolbar(
-              leading: Center(
-                widthFactor: 1,
-                child: _ViewTopBarButton(
-                  icon: FontAwesomeIcons.chevronLeft,
-                  onPressed: () => Get.back<void>(),
-                ),
-              ),
-              middle: GetBuilder<ViewExtController>(
-                id: idViewTopBar,
-                builder: (logic) => Text(
-                  '${logic.vState.currentItemIndex + 1}/${logic.vState.fileCount}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: CupertinoColors.systemGrey6),
-                ),
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (context.isTablet)
-                    ControllerButtonBar(
-                      controller: controller,
-                      mainAxisSize: MainAxisSize.min,
-                      buttonHeight: kTopBarButtonHeight,
-                    ),
-                  _ViewTopBarButton(
-                    icon: FontAwesomeIcons.share,
-                    onPressed: () => controller.tapShare(context),
-                  ),
-                  _ViewTopBarButton(
-                    icon: FontAwesomeIcons.ellipsis,
-                    onPressed: () async {
-                      controller.cancelVolumeKeydownListen();
-                      await Get.toNamed(EHRoutes.readSetting);
-                      controller.addVolumeKeydownListen();
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ).frosted(
-            height: top + kTopBarHeight,
-            width: MediaQuery.sizeOf(context).width,
-            blur: 20,
-            frostColor: Colors.black,
+    final top = WindowAwareToolbarOverlay.topInsetOf(context);
+    return Padding(
+      padding: EdgeInsets.only(top: top),
+      child: WindowAwareToolbarContent(
+        automaticallyImplyLeading: false,
+        horizontalInsets: horizontalInsets,
+        titleStyle: counterStyleOf(context),
+        leading: _ViewTopBarButton(
+          icon: FontAwesomeIcons.chevronLeft,
+          onPressed: () => Get.back<void>(),
+        ),
+        title: GetBuilder<ViewExtController>(
+          id: idViewTopBar,
+          builder: (logic) => Text(
+            '${logic.vState.currentItemIndex + 1}/${logic.vState.fileCount}',
           ),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (showTopActions)
+              ControllerButtonBar(
+                controller: controller,
+                mainAxisSize: MainAxisSize.min,
+                buttonHeight: kTopBarButtonHeight,
+              ),
+            Builder(
+              builder: (buttonContext) => _ViewTopBarButton(
+                icon: FontAwesomeIcons.share,
+                onPressed: () => controller.tapShare(buttonContext),
+              ),
+            ),
+            _ViewTopBarButton(
+              icon: FontAwesomeIcons.ellipsis,
+              onPressed: () async {
+                controller.cancelVolumeKeydownListen();
+                await Get.toNamed(EHRoutes.readSetting);
+                controller.addVolumeKeydownListen();
+              },
+            ),
+          ],
+        ),
+      ),
+    ).frosted(
+      height: top + kTopBarHeight,
+      width: double.infinity,
+      blur: 20,
+      frostColor: Colors.black,
     );
   }
 }
@@ -1005,47 +1038,49 @@ class _ViewTopBarButton extends StatelessWidget {
 const _kBottomTextStyle = TextStyle(color: Colors.white, fontSize: 10);
 
 class ViewBottomBar extends GetView<ViewExtController> {
-  const ViewBottomBar({super.key});
+  const ViewBottomBar({
+    super.key,
+    required this.showActions,
+    required this.actionInset,
+  });
+
+  final bool showActions;
+  final double actionInset;
 
   @override
   Widget build(BuildContext context) {
     return GetBuilder<ViewExtController>(
       id: idViewBottomBar,
-      builder: (logic) {
-        logic.vState.bottomBarHeight = context.mediaQueryPadding.bottom +
-            (!context.isTablet ? kBottomBarHeight : 0) +
-            kSliderBarHeight +
-            (logic.vState.showThumbList ? kThumbListViewHeight : 0);
-
-        return AnimatedContainer(
-          height: controller.vState.bottomBarHeight,
-          width: context.mediaQuery.size.width,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-          child: Column(
-            children: [
-              // 缩略图栏
-              AnimatedContainer(
-                height: logic.vState.showThumbList ? kThumbListViewHeight : 0,
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeOut,
-                child: const ThumbnailListView(),
-              ),
-              // 控制栏
-              const BottomBarControlWidget(),
-            ],
-          ).frosted(
-            height: context.mediaQueryPadding.bottom +
-                kBottomBarHeight +
-                kSliderBarHeight +
-                kThumbListViewHeight,
-            width: context.mediaQuery.size.width,
-            blur: 20,
-            // frostColor: Colors.grey[700]!,
-            frostColor: Colors.black,
-          ),
-        );
-      },
+      builder: (logic) => TweenAnimationBuilder<double>(
+        tween: Tween(
+          end: logic.vState.showThumbList ? kThumbListViewHeight : 0,
+        ),
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+        child: BottomBarControlWidget(
+          showActions: showActions,
+          actionInset: actionInset,
+        ),
+        builder: (context, thumbnailHeight, controls) =>
+            Column(
+              children: [
+                SizedBox(
+                  height: thumbnailHeight,
+                  child: const ClipRect(child: ThumbnailListView()),
+                ),
+                controls!,
+              ],
+            ).frosted(
+              height:
+                  MediaQuery.paddingOf(context).bottom +
+                  (showActions ? kBottomBarHeight : 0) +
+                  kSliderBarHeight +
+                  thumbnailHeight,
+              width: double.infinity,
+              blur: 20,
+              frostColor: Colors.black,
+            ),
+      ),
     );
   }
 }
@@ -1053,55 +1088,72 @@ class ViewBottomBar extends GetView<ViewExtController> {
 class BottomBarControlWidget extends GetView<ViewExtController> {
   const BottomBarControlWidget({
     super.key,
+    required this.showActions,
+    required this.actionInset,
   });
+
+  final bool showActions;
+  final double actionInset;
 
   @override
   Widget build(BuildContext context) {
     return GetBuilder<ViewExtController>(
       id: idIconBar,
       builder: (logic) {
-        return Padding(
-          padding: EdgeInsets.symmetric(
-              horizontal: context.mediaQueryPadding.horizontal / 2 + 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // 滑动控件
-              GetBuilder<ViewExtController>(
-                id: idViewPageSlider,
-                builder: (logic) {
-                  return SizedBox(
-                    height: logic.vState.fileCount > 1
-                        ? kSliderBarHeight
-                        : kSliderBarHeight / 2,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                      child: logic.vState.fileCount > 1
-                          ? ViewPageSlider(
-                              max: logic.vState.fileCount - 1.0,
-                              sliderValue: math.min(logic.vState.sliderValue,
-                                  logic.vState.fileCount - 1.0),
-                              onChangedEnd: logic.handOnSliderChangedEnd,
-                              onChanged: logic.handOnSliderChanged,
-                              reverse:
-                                  logic.vState.viewMode == ViewMode.rightToLeft,
-                            )
-                          : const SizedBox.shrink(),
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 滑动控件
+            GetBuilder<ViewExtController>(
+              id: idViewPageSlider,
+              builder: (logic) {
+                return SizedBox(
+                  height: logic.vState.fileCount > 1
+                      ? kSliderBarHeight
+                      : kSliderBarHeight / 2,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.mediaQueryPadding.horizontal / 2 + 18,
+                    ),
+                    child: logic.vState.fileCount > 1
+                        ? ViewPageSlider(
+                            max: logic.vState.fileCount - 1.0,
+                            sliderValue: math.min(
+                              logic.vState.sliderValue,
+                              logic.vState.fileCount - 1.0,
+                            ),
+                            onChangedEnd: logic.handOnSliderChangedEnd,
+                            onChanged: logic.handOnSliderChanged,
+                            reverse:
+                                logic.vState.viewMode == ViewMode.rightToLeft,
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                );
+              },
+            ),
+            // 按钮栏
+            if (showActions)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  const buttonsWidth =
+                      ControllerButtonBar.buttonCount *
+                      ControllerButtonBar.buttonWidth;
+                  final inset = math.min(
+                    actionInset,
+                    math.max(0.0, (constraints.maxWidth - buttonsWidth) / 2),
+                  );
+                  return Padding(
+                    padding: EdgeInsets.symmetric(horizontal: inset),
+                    child: ControllerButtonBar(
+                      controller: logic,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     ),
                   );
                 },
               ),
-              // 按钮栏
-              if (!context.isTablet)
-                ControllerButtonBar(
-                  controller: logic,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  mainAxisSize: MainAxisSize.max,
-                  // showLable: false,
-                ),
-            ],
-          ),
+          ],
         );
       },
     );
@@ -1125,6 +1177,7 @@ class ControllerButtonBar extends StatelessWidget {
   final double buttonHeight;
 
   static const buttonWidth = 44.0;
+  static const buttonCount = 4;
 
   @override
   Widget build(BuildContext context) {
@@ -1850,6 +1903,37 @@ Future<void> showShareActionSheet(
   String? filename,
   bool isLocal = false,
 }) {
+  final view = View.of(context);
+  void reportShareError(Object error, StackTrace stack) {
+    logger.e('分享失败', error: error, stackTrace: stack);
+    showToast(error is EhError ? error.message : error.toString());
+  }
+
+  Future<Rect?> resolveSharePosition() async {
+    // A resize may have changed the window during the menu or image download.
+    await WidgetsBinding.instance.endOfFrame;
+    final bounds = Offset.zero & (view.physicalSize / view.devicePixelRatio);
+    if (bounds.isEmpty || !bounds.isFinite) return null;
+
+    final box = context.mounted ? context.findRenderObject() : null;
+    if (box is RenderBox && box.attached && box.hasSize) {
+      final anchor = MatrixUtils.transformRect(
+        box.getTransformTo(null),
+        Offset.zero & box.size,
+      );
+      if (anchor.isFinite) {
+        final visibleAnchor = anchor.intersect(bounds);
+        if (!visibleAnchor.isEmpty) return visibleAnchor;
+      }
+    }
+    // A dismissed image menu may have removed the original render object.
+    return Rect.fromCenter(
+      center: bounds.center,
+      width: math.min(1, bounds.width),
+      height: math.min(1, bounds.height),
+    );
+  }
+
   return showCupertinoModalPopup<void>(
       context: context,
       builder: (BuildContext context) {
@@ -1865,22 +1949,26 @@ Future<void> showShareActionSheet(
               onPressed: () async {
                 logger.t('重采样图片');
                 Get.back();
-                if (filePath != null && filePath.isNotEmpty) {
-                  await Api.shareLocalImage(
-                    filePath,
-                    context: context,
-                    gid: gid,
-                  );
-                } else if (imageUrl != null && imageUrl.isNotEmpty) {
-                  await Api.shareNetworkImage(
-                    imageUrl,
-                    context: context,
-                    gid: gid,
-                    ser: ser,
-                    filename: filename,
-                  );
-                } else {
-                  showToast('imageUrl is null or file is null');
+                try {
+                  if (filePath != null && filePath.isNotEmpty) {
+                    await Api.shareLocalImage(
+                      filePath,
+                      resolveSharePosition: resolveSharePosition,
+                      gid: gid,
+                    );
+                  } else if (imageUrl != null && imageUrl.isNotEmpty) {
+                    await Api.shareNetworkImage(
+                      imageUrl,
+                      resolveSharePosition: resolveSharePosition,
+                      gid: gid,
+                      ser: ser,
+                      filename: filename,
+                    );
+                  } else {
+                    showToast('imageUrl is null or file is null');
+                  }
+                } catch (error, stack) {
+                  reportShareError(error, stack);
                 }
               },
               child: Text(L10n.of(context).resample_image),
@@ -1903,7 +1991,7 @@ Future<void> showShareActionSheet(
                   try {
                     await Api.shareNetworkImage(
                       origImageUrl,
-                      context: context,
+                      resolveSharePosition: resolveSharePosition,
                       gid: gid,
                       ser: ser,
                       filename: filename,
@@ -1913,12 +2001,8 @@ Future<void> showShareActionSheet(
                     );
                     logger.d('下载完成');
                     // showToast(L10n.current.saved_successfully);
-                  } on EhError catch (e, stack) {
-                    logger.e('下载失败', error: e, stackTrace: stack);
-                    showToast(e.message);
-                  } catch (e, stack) {
-                    logger.e('下载失败', error: e, stackTrace: stack);
-                    showToast(e.toString());
+                  } catch (error, stack) {
+                    reportShareError(error, stack);
                   } finally {
                     SmartDialog.dismiss();
                   }

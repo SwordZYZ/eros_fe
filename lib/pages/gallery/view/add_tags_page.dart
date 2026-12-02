@@ -6,6 +6,8 @@ import 'package:eros_fe/extension.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/models/base/eh_models.dart';
 import 'package:eros_fe/pages/gallery/controller/taginfo_controller.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -36,10 +38,11 @@ class _AddTagPageState extends State<AddTagPage> {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
-        navigationBar: CupertinoNavigationBar(
-          middle: Text(L10n.of(context).add_tags),
-          previousPageTitle: L10n.of(context).cancel,
+    return EhPageScaffold(
+        navigationBar: WindowAwareToolbar(
+          enabled: WindowAwareToolbar.isEnabled(context),
+          title: Text(L10n.of(context).add_tags),
+          previousPageTitle: L10n.of(context).back,
           trailing: CupertinoButton(
             minSize: 40,
             padding: const EdgeInsets.only(left: 4),

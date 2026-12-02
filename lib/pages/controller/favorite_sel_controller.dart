@@ -14,6 +14,9 @@ class FavoriteSelectorController extends GetxController
   final UserController userController = Get.find();
 
   final _favcatList = <Favcat>[].obs;
+  int _categoryRequest = 0;
+  int _appliedCategoryRequest = 0;
+
   List<Favcat> get favcatList => userController.isLogin
       ? _favcatList.value
       : [
@@ -41,11 +44,13 @@ class FavoriteSelectorController extends GetxController
     _initFavItemBeans();
     change(_favcatList, status: RxStatus.success());
 
+    final request = beginCategoryRequest();
     _fetchFavCatList().then((List<Favcat> value) {
-      addAllFavList(value, isUpdate: false);
-      change(_favcatList, status: RxStatus.success());
+      applyCategoryResponse(request, value);
     }, onError: (err) {
-      change(null, status: RxStatus.error('$err'));
+      if (!isClosed && request == _categoryRequest) {
+        change(null, status: RxStatus.error('$err'));
+      }
     });
 
     ever<List<Favcat>>(_favcatList, (value) {
@@ -55,9 +60,20 @@ class FavoriteSelectorController extends GetxController
     });
   }
 
+  int beginCategoryRequest() => ++_categoryRequest;
+
+  void applyCategoryResponse(int request, List<Favcat> categories) {
+    if (isClosed || request <= _appliedCategoryRequest) return;
+    if (categories.isNotEmpty) {
+      _appliedCategoryRequest = request;
+    }
+    addAllFavList(categories);
+  }
+
   void increase(String favId) {
     final _index = _favcatList.indexWhere((element) => element.favId == favId);
     final int _num = (_favcatList[_index].totNum ?? 0) + 1;
+    _appliedCategoryRequest = ++_categoryRequest;
     _favcatList[_index] = _favcatList[_index].copyWith(totNum: _num.oN);
     logger.t(' $_num');
     change(_favcatList, status: RxStatus.success());
@@ -66,6 +82,7 @@ class FavoriteSelectorController extends GetxController
   void decrease(String favId) {
     final _index = _favcatList.indexWhere((element) => element.favId == favId);
     final int _num = (_favcatList[_index].totNum ?? 1) - 1;
+    _appliedCategoryRequest = ++_categoryRequest;
     _favcatList[_index] = _favcatList[_index].copyWith(totNum: _num.oN);
     change(_favcatList, status: RxStatus.success());
   }

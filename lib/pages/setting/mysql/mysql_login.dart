@@ -1,6 +1,7 @@
 import 'package:eros_fe/common/controller/mysql_controller.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -55,7 +56,7 @@ class _MysqlLoginState extends State<MysqlLogin> {
       color: CupertinoColors.placeholderText,
     );
 
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       backgroundColor: CupertinoColors.systemGroupedBackground,
       navigationBar: CupertinoNavigationBar(
         middle: const Text('MySQL Login'),

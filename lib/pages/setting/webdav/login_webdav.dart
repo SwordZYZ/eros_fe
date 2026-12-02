@@ -1,6 +1,7 @@
 import 'package:eros_fe/common/controller/webdav_controller.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -23,7 +24,7 @@ class LoginWebDAV extends GetView<WebdavController> {
       color: CupertinoColors.placeholderText,
     );
 
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       backgroundColor: CupertinoColors.systemGroupedBackground,
       navigationBar: CupertinoNavigationBar(
         middle: const Text('WebDAV Login'),

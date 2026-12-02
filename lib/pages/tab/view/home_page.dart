@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 
 import 'home_page_large.dart';
 import 'home_page_small.dart';
+import 'resizable_split_view.dart';
 
 class HomePage extends GetView<TabHomeController> {
   const HomePage({super.key});
@@ -49,7 +50,8 @@ class HomePage extends GetView<TabHomeController> {
   LayoutMode getLayoutMode(
       BuildContext context, TabletLayout tabletLayoutType) {
     // 非平板
-    if (!context.isTablet) {
+    if (!context.isTablet ||
+        (Global.isIPad && context.width < ResizableSplitView.minimumIPadWidth)) {
       return LayoutMode.small;
     } else {
       // 平板

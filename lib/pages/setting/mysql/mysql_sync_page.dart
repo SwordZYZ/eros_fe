@@ -2,6 +2,7 @@ import 'package:eros_fe/common/controller/mysql_controller.dart';
 import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
@@ -15,7 +16,7 @@ class MysqlSyncPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const String _title = 'MySQL Sync';
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       backgroundColor: CupertinoColors.systemGroupedBackground,
       navigationBar: CupertinoNavigationBar(
         middle: const Text(_title),

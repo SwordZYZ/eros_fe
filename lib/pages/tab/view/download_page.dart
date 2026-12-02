@@ -1,3 +1,4 @@
+import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/common/controller/download_controller.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/models/download_archiver_task_info.dart';
@@ -15,6 +16,7 @@ import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 
@@ -44,6 +46,8 @@ class _DownloadTabState extends State<DownloadTab> {
     for (final type in DownloadType.values) type: ScrollController(),
   };
   late DownloadType _selectedType;
+  bool _toolbarHidden = false;
+  ScrollDirection _listScrollDirection = ScrollDirection.idle;
   late final PageController _pageController;
   ({int pointer, Offset origin, DownloadType type})? _segmentTap;
 
@@ -77,6 +81,57 @@ class _DownloadTabState extends State<DownloadTab> {
   }
 
   void _scrollActiveListToTop() => scrollToTop(_activeListController);
+
+  bool _handleListScroll(ScrollNotification notification, DownloadType type) {
+    if (type != _selectedType || notification.depth != 0) return false;
+    final metrics = notification.metrics;
+    if (metrics.axis != Axis.vertical) return false;
+    if (notification is UserScrollNotification) {
+      _listScrollDirection = notification.direction;
+      return false;
+    }
+
+    final bool hidden;
+    if (metrics.pixels <= metrics.minScrollExtent) {
+      hidden = false;
+    } else if (notification is ScrollUpdateNotification &&
+        !metrics.outOfRange &&
+        _listScrollDirection != ScrollDirection.idle &&
+        notification.scrollDelta != null &&
+        notification.scrollDelta != 0) {
+      hidden = _listScrollDirection == ScrollDirection.reverse;
+      // The spring can move against the last drag while settling at an edge.
+      if (hidden != (notification.scrollDelta! > 0)) return false;
+    } else {
+      return false;
+    }
+    if (_toolbarHidden != hidden) {
+      setState(() => _toolbarHidden = hidden);
+    }
+    return false;
+  }
+
+  Widget _observeList(DownloadType type, Widget list) =>
+      NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          final metrics = notification.metrics;
+          if (type == _selectedType &&
+              notification.depth == 0 &&
+              metrics.axis == Axis.vertical &&
+              (metrics.pixels <= metrics.minScrollExtent ||
+                  metrics.maxScrollExtent <= metrics.minScrollExtent)) {
+            _listScrollDirection = ScrollDirection.idle;
+            if (_toolbarHidden) {
+              setState(() => _toolbarHidden = false);
+            }
+          }
+          return false;
+        },
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) => _handleListScroll(notification, type),
+          child: list,
+        ),
+      );
 
   void _selectSegment(DownloadType? type) {
     if (type == null) {
@@ -152,10 +207,14 @@ class _DownloadTabState extends State<DownloadTab> {
         children: <DownloadType, Widget>{
           DownloadType.gallery: Text(
             labels.tab_gallery,
+            maxLines: 1,
+            softWrap: false,
             style: const TextStyle(fontSize: 14),
           ).marginSymmetric(horizontal: 6),
           DownloadType.archiver: Text(
             labels.p_Archiver,
+            maxLines: 1,
+            softWrap: false,
             style: const TextStyle(fontSize: 14),
           ).marginSymmetric(horizontal: 6),
         },
@@ -167,11 +226,13 @@ class _DownloadTabState extends State<DownloadTab> {
 
   @override
   Widget build(BuildContext context) {
-    final scaffold = EhPageScaffold(
-      navigationBar: CupertinoNavigationBar(
+    final navigationBar = CupertinoNavigationBar(
         padding: const EdgeInsetsDirectional.only(end: 16),
         middle: GetPlatform.isMobile
-            ? Builder(builder: _buildSegments)
+            ? FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Builder(builder: _buildSegments),
+              )
             : ScrollToTopTitle(
                 controller: _activeListController,
                 child: Text(L10n.of(context).download),
@@ -193,28 +254,81 @@ class _DownloadTabState extends State<DownloadTab> {
                 ],
               )
             : null,
-      ).withWindowAwareBackButton(),
-      child: PageView(
+      ).withWindowAwareBackButton();
+
+    return Obx(() {
+      final hideOnScroll = Get.find<EhSettingService>().hideTopBarOnScroll;
+      final media = MediaQuery.of(context);
+      final pages = PageView(
         controller: _pageController,
         children: [
-          DownloadGalleryView(
-            scrollController: _listControllers[DownloadType.gallery]!,
+          _observeList(
+            DownloadType.gallery,
+            DownloadGalleryView(
+              scrollController: _listControllers[DownloadType.gallery]!,
+            ),
           ),
-          DownloadArchiverView(
-            scrollController: _listControllers[DownloadType.archiver]!,
+          _observeList(
+            DownloadType.archiver,
+            DownloadArchiverView(
+              scrollController: _listControllers[DownloadType.archiver]!,
+            ),
           ),
         ],
         onPageChanged: (index) {
           final type = controller.pageList[index];
-          setState(() => _selectedType = type);
+          setState(() {
+            _selectedType = type;
+            _toolbarHidden = false;
+            _listScrollDirection = ScrollDirection.idle;
+          });
           controller.viewType = type;
         },
-      ),
-    );
-    return PrimaryScrollController(
-      controller: _activeListController,
-      child: scaffold,
-    );
+      );
+      final hidden = hideOnScroll && _toolbarHidden;
+      return PrimaryScrollController(
+        controller: _activeListController,
+        child: EhPageScaffold(
+          navigationBar: hideOnScroll ? null : navigationBar,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Builder(builder: (context) {
+                final bodyMedia = MediaQuery.of(context);
+                return MediaQuery(
+                  data: hideOnScroll
+                      ? bodyMedia.copyWith(
+                          padding: bodyMedia.padding.copyWith(
+                            top: media.padding.top + navigationBar.preferredSize.height,
+                          ),
+                        )
+                      : bodyMedia,
+                  child: pages,
+                );
+              }),
+              if (hideOnScroll)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    ignoring: hidden,
+                    child: ExcludeSemantics(
+                      excluding: hidden,
+                      child: AnimatedSlide(
+                        offset: hidden ? const Offset(0, -1) : Offset.zero,
+                        curve: Curves.easeOut,
+                        duration: const Duration(milliseconds: 180),
+                        child: navigationBar,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 
   Future<void> _showExportDialog() async {

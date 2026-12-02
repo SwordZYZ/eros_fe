@@ -1,6 +1,8 @@
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/gallery/controller/all_thumbnails_controller.dart';
 import 'package:eros_fe/pages/gallery/view/thumb_box.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 
@@ -32,9 +34,10 @@ class _AllThumbnailsPageState extends State<AllThumbnailsPage> {
         Get.put(AllThumbnailsPageController());
 
     final int _count = int.parse(controller.fileCount);
-    return CupertinoPageScaffold(
-      navigationBar: CupertinoNavigationBar(
-        middle: GestureDetector(
+    return EhPageScaffold(
+      navigationBar: WindowAwareToolbar(
+        enabled: WindowAwareToolbar.isEnabled(context),
+        title: GestureDetector(
           onTap: controller.scrollToTop,
           child: Text(L10n.of(context).all_thumbnails),
         ),

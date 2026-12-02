@@ -291,6 +291,55 @@ void main() {
     expect(_insetsAt(tester, toolbar), const EdgeInsets.only(left: 48));
   }, variant: _ipad);
 
+  testWidgets('centered title keeps its width before dropping the back text', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (_) async => {'left': 48.0});
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(920, 700);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      WindowControlInsetsScope(
+        child: CupertinoApp(
+          navigatorKey: navigator,
+          home: const CupertinoPageScaffold(child: SizedBox.expand()),
+        ),
+      ),
+    );
+    await tester.pump();
+    navigator.currentState!.push<void>(
+      CupertinoPageRoute(
+        builder: (_) => const CupertinoPageScaffold(
+          navigationBar: WindowAwareToolbar(
+            enabled: true,
+            previousPageTitle: 'Appearance',
+            title: Text('Layout'),
+            trailing: SizedBox(width: 32, height: 32),
+          ),
+          child: SizedBox.expand(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final title = find.text('Layout');
+    final fullWidth = tester.getSize(title).width;
+    expect(find.text('Appearance'), findsOneWidget);
+
+    tester.view.physicalSize = const Size(320, 700);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(title).width, closeTo(fullWidth, 0.5));
+    expect(tester.getCenter(title).dx, closeTo(160, 0.5));
+    expect(find.text('Appearance'), findsNothing);
+    final back = find.byType(CupertinoNavigationBarBackButton).hitTestable();
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+  }, variant: _ipad);
+
   _testChevronTransition(pilot: false);
   _testChevronTransition(pilot: true);
 }
@@ -433,6 +482,8 @@ void _testChevronTransition({required bool pilot}) {
     await tester.pumpAndSettle();
     expect(find.text('Child'), findsNothing);
   }, variant: _ipad);
+
+
 }
 
 Widget _insetProbe(Key key) => WindowControlInsets(

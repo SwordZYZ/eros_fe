@@ -5,6 +5,7 @@ import 'package:eros_fe/const/theme_colors.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/widget/text_avatar.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_boring_avatars/flutter_boring_avatars.dart';
 import 'package:get/get.dart';
@@ -26,7 +27,7 @@ class AvatarSettingPage extends StatelessWidget {
         _userController.user.value.memberId ??
         'seed';
 
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
         backgroundColor: CupertinoColors.systemGroupedBackground,
         navigationBar: CupertinoNavigationBar(
           middle: Text(L10n.of(context).avatar),

@@ -76,7 +76,7 @@ class _SubListViewState<T extends CustomSubListController>
           return SliverSafeArea(
             sliver: EndIndicator(
               pageState: subController.pageState,
-              loadDataMore: subController.loadDataMore,
+              onRetry: subController.retryPageLoad,
             ),
           );
         }),

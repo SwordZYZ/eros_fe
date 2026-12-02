@@ -3,6 +3,8 @@ import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/const/const.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_page_controller.dart';
 import 'package:eros_fe/utils/toast.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,12 +18,13 @@ class GalleryInfoPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      return CupertinoPageScaffold(
+      return EhPageScaffold(
         backgroundColor: !ehTheme.isDarkMode
             ? CupertinoColors.secondarySystemBackground
             : null,
-        navigationBar: const CupertinoNavigationBar(
-          middle: Text('Gallery info'),
+        navigationBar: WindowAwareToolbar(
+          enabled: WindowAwareToolbar.isEnabled(context),
+          title: const Text('Gallery info'),
         ),
         child: SafeArea(
           bottom: false,

@@ -163,18 +163,6 @@ class ViewExtState {
   /// 显示Bar
   bool showBar = false;
 
-  /// 底栏高度
-  double bottomBarHeight = -1;
-
-  /// 底栏偏移
-  double get bottomBarOffset {
-    if (showBar) {
-      return 0;
-    } else {
-      return -bottomBarHeight;
-    }
-  }
-
   bool autoRead = false;
   Map<int, bool> loadCompleMap = <int, bool>{};
   int? lastAutoNextSer;

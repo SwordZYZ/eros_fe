@@ -1,5 +1,6 @@
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/utils/vibrate.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -13,7 +14,7 @@ class MultiSelectorPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       navigationBar: CupertinoNavigationBar(
         middle: Text(title ?? ''),
         // previousPageTitle: previousPageTitle,

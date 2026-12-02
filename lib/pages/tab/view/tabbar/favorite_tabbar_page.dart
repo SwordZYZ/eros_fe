@@ -7,6 +7,7 @@ import 'package:eros_fe/pages/tab/controller/favorite/favorite_tabbar_controller
 import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -147,29 +148,32 @@ class _FavoriteTabTabBarPageState extends State<FavoriteTabTabBarPage> {
   }
 
   Widget getNavigationBar(BuildContext context, {double? opacity}) {
+    final useWindowToolbar = WindowAwareToolbar.isEnabled(context);
     return Obx(() {
-      return CupertinoNavigationBar(
-        backgroundColor: kEnableImpeller
-            ? CupertinoTheme.of(context).barBackgroundColor.withOpacity(1)
-            : null,
+      return WindowAwareToolbar(
+        enabled: useWindowToolbar,
+        appearance: CupertinoNavigationBar(
+          border: null,
+          backgroundColor: kEnableImpeller
+              ? CupertinoTheme.of(context).barBackgroundColor.withOpacity(1)
+              : null,
+        ),
         transitionBetweenRoutes: false,
-        border: null,
-        // border: Border(
-        //   bottom: BorderSide(
-        //     color:
-        //         CupertinoTheme.of(context).barBackgroundColor.withOpacity(0.2),
-        //     width: 0.1, // 0.0 means one physical pixel
-        //   ),
-        // ),
         padding: const EdgeInsetsDirectional.only(end: 4),
-        middle: Opacity(
+        title: Opacity(
           opacity: opacity ?? 1.0,
           child: GestureDetector(
             onTap: () => controller.scrollToTop(context),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(L10n.of(context).tab_favorite),
+                Flexible(
+                  child: Text(
+                    L10n.of(context).tab_favorite,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
                 Obx(() {
                   if (controller.isBackgroundRefresh) {
                     return const CupertinoActivityIndicator(
@@ -185,7 +189,10 @@ class _FavoriteTabTabBarPageState extends State<FavoriteTabTabBarPage> {
         ),
         leading: Opacity(
           opacity: opacity ?? 1.0,
-          child: controller.getLeading(context),
+          child: controller.getLeading(
+            context,
+            applyWindowInset: !useWindowToolbar,
+          ),
         ),
         trailing: Opacity(
           opacity: opacity ?? 1.0,

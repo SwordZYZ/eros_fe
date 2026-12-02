@@ -4,6 +4,7 @@ import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/pages/setting/controller/eh_mysettings_controller.dart';
 import 'package:eros_fe/utils/vibrate.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -18,7 +19,7 @@ class ExcludedLanguagePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoPageScaffold(
+    return EhPageScaffold.menu(
       navigationBar: CupertinoNavigationBar(
         middle: Text(L10n.of(context).uc_exc_lang),
       ).withWindowAwareBackButton(),

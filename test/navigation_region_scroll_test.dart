@@ -37,34 +37,36 @@ Widget _app({
 );
 
 class _ListPage extends StatelessWidget {
-  const _ListPage(this.name);
+  const _ListPage(this.name, {this.menu = false});
 
   final String name;
+  final bool menu;
 
   @override
   Widget build(BuildContext context) {
-    return EhPageScaffold(
-      child: Column(
-        children: [
-          CupertinoButton(
-            onPressed: () => PrimaryScrollController.of(context).animateTo(
-              0,
-              duration: const Duration(milliseconds: 500),
-              curve: Curves.ease,
-            ),
-            child: Text('Top $name'),
+    final content = Column(
+      children: [
+        CupertinoButton(
+          onPressed: () => PrimaryScrollController.of(context).animateTo(
+            0,
+            duration: const Duration(milliseconds: 500),
+            curve: Curves.ease,
           ),
-          Expanded(
-            child: ListView.builder(
-              key: ValueKey(name),
-              itemCount: 40,
-              itemExtent: 80,
-              itemBuilder: (_, index) => Text('$name $index'),
-            ),
+          child: Text('Top $name'),
+        ),
+        Expanded(
+          child: ListView.builder(
+            key: ValueKey(name),
+            itemCount: 40,
+            itemExtent: 80,
+            itemBuilder: (_, index) => Text('$name $index'),
           ),
-        ],
-      ),
+        ),
+      ],
     );
+    return menu
+        ? EhPageScaffold.menu(child: content)
+        : EhPageScaffold(child: content);
   }
 }
 
@@ -110,6 +112,44 @@ void main() {
       expect(list.pixels, 0);
     }, variant: _ios);
   }
+
+  testWidgets('returning to an iPad settings menu keeps its primary offset', (
+    tester,
+  ) async {
+    for (final region in [NavigationRegion.single, NavigationRegion.right]) {
+      await tester.pumpWidget(
+        _app(
+          isIPad: true,
+          region: region,
+          home: const _ListPage('settings', menu: true),
+        ),
+      );
+      final list = _list(tester, 'settings').position;
+      list.jumpTo(_scrollOffset);
+      await tester.pump();
+      Navigator.of(tester.element(find.byType(_ListPage))).push<void>(
+        CupertinoPageRoute(
+          builder: (_) => const EhPageScaffold.menu(
+            navigationBar: CupertinoNavigationBar(middle: Text('Submenu')),
+            child: SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final back = find.byType(CupertinoNavigationBarBackButton).hitTestable();
+      final bounds = tester.getRect(back);
+      await tester.tapAt(
+        Offset(bounds.center.dx, bounds.top + bounds.height / 4),
+      );
+      await tester.pumpAndSettle();
+      await _sendStatusBarTap(tester);
+      expect(_list(tester, 'settings').position, same(list));
+      expect(list.pixels, _scrollOffset, reason: region.name);
+      await tester.tap(find.text('Top settings'));
+      await tester.pumpAndSettle();
+      expect(list.pixels, 0);
+    }
+  }, variant: _ios);
 
   testWidgets('split navigators update protection without replacing lists', (
     tester,

@@ -73,6 +73,10 @@ abstract class TabViewController extends GetxController {
 
   CancelToken? cancelToken = CancelToken();
 
+  bool ownsResultRequest(CancelToken? token) =>
+      !isClosed && identical(cancelToken, token) &&
+      !(token?.isCancelled ?? false);
+
   bool canLoadMore = false;
 
   bool get keepPosition => prevGid.isNotEmpty || prevPage > -1;
@@ -144,6 +148,7 @@ abstract class TabViewController extends GetxController {
   }
 
   void setResultPage(GalleryList result) {
+    _resetPaginationRequests();
     nextGid = result.nextGid;
     prevGid = result.prevGid;
     nextPage = result.nextPage;
@@ -152,6 +157,8 @@ abstract class TabViewController extends GetxController {
   }
 
   void resetResultPage() {
+    _resetPaginationRequests();
+    _interruptResultRequest();
     nextGid = null;
     prevGid = null;
     nextPage = null;
@@ -159,16 +166,35 @@ abstract class TabViewController extends GetxController {
     maxPage = null;
   }
 
+  void _interruptResultRequest() {
+    _paginationVersion++;
+    if (cancelToken case final token? when !token.isCancelled) {
+      token.cancel();
+    }
+    isBackgroundRefresh = false;
+    if (!canLoadData) pageState = PageState.None;
+  }
+
   // 首次请求
   Future<void> firstLoad() async {
+    await loadInitialResults();
+  }
+
+  Future<CancelToken?> loadInitialResults() async {
+    cancelToken?.cancel();
+    CancelToken? token = cancelToken = CancelToken();
+    isBackgroundRefresh = false;
     canLoadMore = false;
     await Future.delayed(200.milliseconds);
+    if (!ownsResultRequest(token)) return null;
     try {
-      cancelToken = CancelToken();
-      final GalleryList? result = await fetchData();
+      final request = fetchData();
+      token = cancelToken;
+      final result = await request;
+      if (!ownsResultRequest(token)) return null;
       if (result == null) {
         change(null, status: RxStatus.loading());
-        return;
+        return token;
       }
 
       final _listItem = result.gallerys;
@@ -178,22 +204,45 @@ abstract class TabViewController extends GetxController {
       setResultPage(result);
       change(_listItem, status: RxStatus.success());
     } catch (err, stack) {
+      if (!ownsResultRequest(token)) return null;
       logger.e('$err\n$stack');
       final errMsg = err is HttpException ? err.message : '$err';
       change(null, status: RxStatus.error(errMsg));
     } finally {
-      canLoadMore = true;
+      if (ownsResultRequest(token)) canLoadMore = true;
+    }
+    return token;
+  }
+
+  Future<void> refreshInitialResults(CancelToken? initialToken) async {
+    if (initialToken == null || !ownsResultRequest(initialToken)) return;
+
+    final refresh = reloadData();
+    final token = cancelToken;
+    isBackgroundRefresh = true;
+    try {
+      await refresh;
+    } catch (_) {
+      // The foreground result remains available if background refresh fails.
+    } finally {
+      if (!isClosed && identical(token, cancelToken)) {
+        isBackgroundRefresh = false;
+      }
     }
   }
 
   // 重新加载
   Future<void> reloadData() async {
-    resetResultPage();
+    _interruptResultRequest();
+    // Keep the current list and its cursors until a replacement succeeds.
+    pageState = PageState.Loading;
 
+    CancelToken? token = cancelToken;
     try {
-      final GalleryList? result = await fetchData(
-        refresh: true,
-      );
+      final request = fetchData(refresh: true);
+      token = cancelToken;
+      final result = await request;
+      if (!ownsResultRequest(token)) return;
 
       logger.t('reloadData length ${result?.gallerys?.length}');
 
@@ -210,9 +259,15 @@ abstract class TabViewController extends GetxController {
       change(resultList, status: RxStatus.success());
       afterJump = false;
     } catch (err) {
+      if (!ownsResultRequest(token)) return;
       // change(state, status: RxStatus.error(err.toString()));
       final errmsg = err is HttpException ? err.message : '$err';
       showToast(errmsg);
+    } finally {
+      if (ownsResultRequest(token)) {
+        pageState = _failedPage?.error ?? PageState.None;
+        canLoadMore = true;
+      }
     }
   }
 
@@ -220,119 +275,161 @@ abstract class TabViewController extends GetxController {
     await reloadData();
   }
 
-  String? lastNext;
-  String? lastPrev;
+  final _visitedNext = <String>{};
+  String? _lastPrevious;
+  ({PageType direction, PageState error})? _failedPage;
+  int _paginationVersion = 0;
 
-  // 加载更多
-  Future<void> loadDataMore() async {
-    await Future.delayed(100.milliseconds);
-    if (!canLoadData) {
-      logger.e('not canLoadData');
-      return;
-    }
-
-    if (!canLoadMore) {
-      logger.e('not canLoadMore');
-      return;
-    }
-
-    if (lastNext == next) {
-      logger.t('lastNext == next  $next');
-      return;
-    }
-
-    logger.t('loadDataMore .....');
-    pageState = PageState.LoadingMore;
-
-    logger.d('load page next: $next');
-
-    lastNext = next;
-
-    try {
-      final GalleryList? result = await fetchMoreData();
-
-      if (result == null) {
-        return;
-      }
-
-      final List<GalleryProvider> resultList = result.gallerys ?? [];
-
-      final n = state?.indexWhere(
-              (GalleryProvider e) => e.gid == resultList.firstOrNull?.gid) ==
-          -1;
-
-      if (resultList.isNotEmpty && n) {
-        setResultPage(result);
-
-        logger.d('loadDataMore next $next, prev $prev');
-      }
-
-      final insertIndex = state?.length ?? 0;
-
-      logger.t('insertIndex $insertIndex');
-
-      change([...?state, ...resultList], status: RxStatus.success());
-    } catch (e, stack) {
-      pageState = PageState.LoadingException;
-      rethrow;
-    }
-    // 成功才更新
-
-    pageState = PageState.None;
+  void _resetPaginationRequests() {
+    _paginationVersion++;
+    _visitedNext.clear();
+    _lastPrevious = null;
+    _failedPage = null;
   }
 
-  // 加载上一页
-  Future<void> loadPrevious() async {
-    await Future.delayed(100.milliseconds);
-    logger.d('loadPrevious .....');
-    if (!canLoadData) {
-      logger.e('not loadPrevious');
+  bool _isCurrentPageRequest(
+    int version,
+    PageState loading,
+    CancelToken? token,
+  ) => !isClosed && _paginationVersion == version && pageState == loading &&
+      identical(cancelToken, token);
+
+  Future<void> retryPageLoad() =>
+      _failedPage?.direction == PageType.prev ? loadPrevious() : loadDataMore();
+
+  void _recordPageFailure(PageType direction, PageState error) {
+    _failedPage = (direction: direction, error: error);
+    pageState = error;
+  }
+
+  List<GalleryProvider> _newGalleries(
+    List<GalleryProvider> existing,
+    GalleryList result,
+  ) {
+    final seen = {for (final item in existing) item.gid};
+    return [
+      for (final item in result.gallerys ?? const <GalleryProvider>[])
+        if (item.gid == null || item.gid!.isEmpty || seen.add(item.gid)) item,
+    ];
+  }
+
+  Future<void> loadDataMore() async {
+    // The last card can request another page during layout.
+    final version = _paginationVersion;
+    await Future<void>.delayed(100.milliseconds);
+    if (isClosed ||
+        version != _paginationVersion ||
+        !canLoadData ||
+        !canLoadMore ||
+        _failedPage?.direction == PageType.prev ||
+        next.isEmpty) {
       return;
     }
 
-    if (!canLoadMore) {
-      logger.e('not loadPrevious');
-      return;
-    }
-
-    if (lastPrev == prev) {
-      logger.t('lastPrev == prev  $prev');
-      return;
-    }
-
-    logger.t('loadPrevious .....');
-    pageState = PageState.LoadingPrev;
-
-    logger.t('load page prev: $prevGid');
-
-    lastPrev = prevGid;
-
+    const loading = PageState.LoadingMore;
+    pageState = loading;
+    CancelToken? token = cancelToken;
     try {
-      final GalleryList? result = await fetchPrevData();
+      while (next.isNotEmpty) {
+        final requested = next;
+        final requestedPage = nextPage;
+        final request = fetchMoreData();
+        token = cancelToken;
+        final result = await request;
+        if (!_isCurrentPageRequest(version, loading, token) ||
+            (token?.isCancelled ?? false)) {
+          return;
+        }
+        if (result == null) {
+          _recordPageFailure(PageType.next, PageState.LoadingError);
+          return;
+        }
 
+        if (_failedPage?.direction == PageType.next) _failedPage = null;
+        _visitedNext.add(requested);
+        nextGid = result.nextGid;
+        nextPage = result.nextPage;
+        maxPage = result.maxPage ?? maxPage;
+        if (_visitedNext.contains(next) ||
+            (requestedPage > 0 && nextPage > 0 && nextPage <= requestedPage)) {
+          nextGid = null;
+          nextPage = null;
+        }
+
+        final existing = state ?? const <GalleryProvider>[];
+        final appended = _newGalleries(existing, result);
+        if (appended.isNotEmpty) {
+          change([...existing, ...appended], status: RxStatus.success());
+          break;
+        }
+        // An unchanged list has no new tail card to trigger the next request.
+      }
+    } catch (error, stack) {
+      if (_isCurrentPageRequest(version, loading, token) &&
+          ownsResultRequest(token) &&
+          error is! CancelException &&
+          !(error is DioException && CancelToken.isCancel(error))) {
+        _recordPageFailure(PageType.next, PageState.LoadingException);
+        logger.e('Next page failed', error: error, stackTrace: stack);
+      }
+    } finally {
+      if (_isCurrentPageRequest(version, loading, token)) {
+        pageState = _failedPage?.error ?? PageState.None;
+      }
+    }
+  }
+
+  Future<void> loadPrevious() async {
+    final version = _paginationVersion;
+    await Future<void>.delayed(100.milliseconds);
+    final requested = prev;
+    if (isClosed ||
+        version != _paginationVersion ||
+        !canLoadData ||
+        !canLoadMore ||
+        requested.isEmpty ||
+        requested == _lastPrevious) {
+      return;
+    }
+
+    const loading = PageState.LoadingPrev;
+    pageState = loading;
+    CancelToken? token = cancelToken;
+    try {
+      final request = fetchPrevData();
+      token = cancelToken;
+      final result = await request;
+      if (!_isCurrentPageRequest(version, loading, token) ||
+          (token?.isCancelled ?? false)) {
+        return;
+      }
       if (result == null) {
+        _recordPageFailure(PageType.prev, PageState.LoadingError);
         return;
       }
 
-      final List<GalleryProvider> resultList = result.gallerys ?? [];
-
-      if (resultList.isNotEmpty &&
-          state?.indexWhere(
-                  (GalleryProvider e) => e.gid == resultList.first.gid) ==
-              -1) {
-        setResultPage(result);
+      if (_failedPage?.direction == PageType.prev) _failedPage = null;
+      _lastPrevious = requested;
+      prevGid = result.prevGid;
+      prevPage = result.prevPage;
+      final existing = state ?? const <GalleryProvider>[];
+      final prepended = _newGalleries(existing, result);
+      if (prepended.isNotEmpty) {
+        change([...prepended, ...existing], status: RxStatus.success());
       }
-
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        change([...resultList, ...?state], status: RxStatus.success());
-      });
-    } catch (e, stack) {
-      pageState = PageState.LoadingException;
-      rethrow;
+    } catch (error, stack) {
+      if (_isCurrentPageRequest(version, loading, token) &&
+          ownsResultRequest(token) &&
+          error is! CancelException &&
+          !(error is DioException && CancelToken.isCancel(error))) {
+        _recordPageFailure(PageType.prev, PageState.LoadingException);
+        logger.e('Previous page failed', error: error, stackTrace: stack);
+      }
+    } finally {
+      if (_isCurrentPageRequest(version, loading, token)) {
+        pageState = _failedPage?.error ?? PageState.None;
+      }
     }
-    // 成功才更新
-
-    pageState = PageState.None;
   }
 
   Future<void> loadFrom({
@@ -342,19 +439,23 @@ abstract class TabViewController extends GetxController {
     String? seek,
     int? page,
   }) async {
-    cancelToken = CancelToken();
+    resetResultPage();
+    CancelToken? token = cancelToken = CancelToken();
 
     canLoadMore = false;
     pageState = PageState.Loading;
     change(state, status: RxStatus.loading());
     try {
-      final GalleryList? result = await fetchDataFrom(
+      final request = fetchDataFrom(
         gid: gid,
         pageType: pageType,
         jump: jump,
         seek: seek,
         page: page,
       );
+      token = cancelToken;
+      final result = await request;
+      if (!ownsResultRequest(token)) return;
       if (result == null) {
         change(null, status: RxStatus.loading());
         return;
@@ -370,19 +471,18 @@ abstract class TabViewController extends GetxController {
       logger.d('loadFrom next $next, prev $prev');
       afterJump = true;
     } catch (err, stack) {
+      if (!ownsResultRequest(token)) return;
       logger.e('$err\n$stack');
       final errMsg = err is HttpException ? err.message : '$err';
       pageState = PageState.LoadingError;
       change(null, status: RxStatus.error(errMsg));
     } finally {
-      canLoadMore = true;
+      if (ownsResultRequest(token)) canLoadMore = true;
     }
   }
 
   Future<void> onRefresh() async {
-    if (!(cancelToken?.isCancelled ?? false)) {
-      cancelToken?.cancel();
-    }
+    _interruptResultRequest();
     change(state, status: RxStatus.success());
     logger.d('prevGid: $prevGid, prevPage $prevPage,  afterJump: $afterJump');
     if ((prevGid.isNotEmpty || prevPage >= 0) && afterJump) {
@@ -403,6 +503,12 @@ abstract class TabViewController extends GetxController {
   }
 
   Future<void> lastComplete() async {}
+
+  @override
+  void onClose() {
+    cancelToken?.cancel();
+    super.onClose();
+  }
 
   void initEhTabController({
     required BuildContext context,
