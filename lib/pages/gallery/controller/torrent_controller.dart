@@ -10,7 +10,9 @@ import 'gallery_page_state.dart';
 
 class TorrentController extends GetxController
     with StateMixin<TorrentProvider> {
-  TorrentController();
+  TorrentController({this.galleryTag});
+
+  final String? galleryTag;
 
   late GalleryPageController pageController;
   GalleryPageState get _pageState => pageController.gState;
@@ -20,7 +22,7 @@ class TorrentController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    pageController = Get.find(tag: pageCtrlTag);
+    pageController = Get.find(tag: galleryTag ?? pageCtrlTag);
     _loadData();
   }
 

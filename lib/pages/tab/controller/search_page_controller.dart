@@ -7,16 +7,19 @@ import 'package:eros_fe/common/controller/tag_trans_controller.dart';
 import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
+import 'package:eros_fe/component/exception/error.dart';
 import 'package:eros_fe/const/const.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/models/base/eh_models.dart';
 import 'package:eros_fe/models/advance_search.dart';
 import 'package:eros_fe/network/api.dart';
+import 'package:eros_fe/network/request.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/route/navigator_util.dart';
 import 'package:eros_fe/route/routes.dart';
 import 'package:eros_fe/store/db/entity/tag_translat.dart';
 import 'package:eros_fe/utils/logger.dart';
+import 'package:eros_fe/utils/toast.dart';
 import 'package:eros_fe/utils/vibrate.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
@@ -43,7 +46,9 @@ typedef _SearchFilters = ({
 });
 
 class SearchPageController extends DefaultTabViewController {
-  SearchPageController();
+  SearchPageController({this.repository = const SearchRepository()});
+
+  final SearchRepository repository;
 
   bool _preservePrependPosition = false;
 
@@ -62,7 +67,7 @@ class SearchPageController extends DefaultTabViewController {
   }
 
   late bool _autoComplete = false;
-  final String tabIndex = 'search_$searchPageCtrlTag';
+  late final String tabIndex = 'search_${repository.routeTag ?? searchPageCtrlTag}';
 
   final _submittedFilters = Rxn<_SearchFilters>();
   final AdvanceSearchController _advancedSearch = Get.find();
@@ -158,23 +163,30 @@ class SearchPageController extends DefaultTabViewController {
       );
 
   /// 执行搜索
-  Future<void> _startSearch({bool clear = true}) async {
-    _invalidateSuggestions();
+  Future<void> _startSearch() async {
+    _invalidateInputActions();
     resetResultPage();
+    afterJump = false;
     canLoadMore = true;
 
     // Result cursors belong to the submitted query and filters.
     searchText = _draftSearchText;
-    _submittedFilters.value = searchText.isEmpty ? null : _currentFilters;
+    final filters = _currentFilters;
+    _submittedFilters.value = searchText.isEmpty
+        ? null
+        : (
+            type: filters.type,
+            categories: filters.categories,
+            advanced: (_autoComplete ? repository.advanceSearch : null) ??
+                filters.advanced,
+          );
     lastSearchText = searchText;
     _autoComplete = false;
 
     if (searchText.isNotEmpty) {
       _addHistory();
 
-      if (clear) {
-        change(state, status: RxStatus.loading());
-      }
+      change(state, status: RxStatus.loading());
 
       final request = fetchData(refresh: true);
       final token = cancelToken;
@@ -182,16 +194,10 @@ class SearchPageController extends DefaultTabViewController {
         final rult = await request;
         if (!ownsResultRequest(token)) return;
         if (rult == null) {
-          change(null, status: RxStatus.loading());
-          return;
+          throw EhError(error: 'No search response');
         }
 
-        nextGid = rult.nextGid;
-        prevGid = rult.prevGid;
-        nextPage = rult.nextPage;
-        prevPage = rult.prevPage;
-        maxPage = rult.maxPage;
-
+        setResultPage(rult);
         change(rult.gallerys ?? [], status: RxStatus.success());
       } catch (err) {
         if (ownsResultRequest(token)) {
@@ -205,14 +211,16 @@ class SearchPageController extends DefaultTabViewController {
   }
 
   /// 点击键盘完成
-  Future<void> onEditingComplete({bool clear = true}) async {
-    isBackgroundRefresh = false;
-    change(state, status: RxStatus.success());
+  Future<void> onEditingComplete({Route<dynamic>? sourceRoute}) async {
+    if (textIsGalleryUrl) {
+      await jumpToGallery(sourceRoute: sourceRoute);
+      return;
+    }
     listType = ListType.gallery;
-    await _startSearch(clear: clear);
+    await _startSearch();
   }
 
-  void _invalidateSuggestions() {
+  void _invalidateInputActions() {
     _inputVersion++;
     _suggestionDebounce?.cancel();
     qryTags.clear();
@@ -222,8 +230,7 @@ class SearchPageController extends DefaultTabViewController {
     final input = searchTextController.text;
     if (input == _observedInput) return;
     _observedInput = input;
-    _invalidateSuggestions();
-    update([GetIds.SEARCH_CLEAR_BTN]);
+    _invalidateInputActions();
 
     final version = _inputVersion;
     _suggestionDebounce = Timer(const Duration(milliseconds: 500), () {
@@ -305,7 +312,7 @@ class SearchPageController extends DefaultTabViewController {
 
   @override
   void onInit() {
-    logger.d('onInit searchPageCtrlDepth $searchPageCtrlTag');
+    logger.d('SearchPageController ${repository.routeTag} onInit');
 
     searchHistory = hiveHelper.getAllSearchHistory();
     super.onInit();
@@ -313,9 +320,8 @@ class SearchPageController extends DefaultTabViewController {
 
   @override
   void onReady() {
-    SearchRepository searchRepository = Get.find();
-    initSearchText = searchRepository.searchText;
-    searchType = searchRepository.searchType;
+    initSearchText = repository.searchText;
+    searchType = repository.searchType;
     _autoComplete = initSearchText?.trim().isNotEmpty ?? false;
     searchTextController.addListener(_onSearchInputChanged);
     // searchHistory = hiveHelper.getAllSearchHistory();
@@ -337,7 +343,7 @@ class SearchPageController extends DefaultTabViewController {
   @override
   void onClose() {
     searchTextController.removeListener(_onSearchInputChanged);
-    _invalidateSuggestions();
+    _invalidateInputActions();
     super.onClose();
   }
 
@@ -419,13 +425,45 @@ class SearchPageController extends DefaultTabViewController {
   void clearText() {
     vibrateUtil.light();
     searchTextController.clear();
-    resetResultPage();
   }
 
-  void jumpToGallery() {
+  Future<GalleryImage?> resolveGalleryImage(String url) => fetchImageInfoByApi(url);
+
+  Future<void> jumpToGallery({Route<dynamic>? sourceRoute}) async {
     final url = _draftGalleryUrl;
-    if (url != null) {
-      NavigatorUtil.goGalleryPage(url: url);
+    if (url == null || isClosed) return;
+
+    _invalidateInputActions();
+    final version = _inputVersion;
+    final navigator = sourceRoute?.navigator;
+    bool isCurrent() => !isClosed &&
+        version == _inputVersion &&
+        (sourceRoute == null ||
+            (navigator != null &&
+                identical(sourceRoute.navigator, navigator) &&
+                sourceRoute.isCurrent));
+
+    searchFocusNode.unfocus();
+    try {
+      await NavigatorUtil.goGalleryPage(
+        url: url,
+        sourceRoute: sourceRoute,
+        canOpen: isCurrent,
+        resolveImagePage: (url) async {
+          final image = await resolveGalleryImage(url);
+          if (image == null ||
+              (image.gid?.isEmpty ?? true) ||
+              (image.token?.isEmpty ?? true)) {
+            throw EhError(error: 'Gallery image link returned no result');
+          }
+          return image;
+        },
+      );
+    } catch (error, stackTrace) {
+      if (isCurrent()) {
+        logger.e('Could not open gallery link', error: error, stackTrace: stackTrace);
+        showToast(L10n.current.list_load_more_fail);
+      }
     }
   }
 }

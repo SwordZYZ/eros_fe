@@ -10,6 +10,22 @@ import '../../item/controller/galleryitem_controller.dart';
 class GalleryPageState {
   GalleryPageState();
 
+  GalleryPageState.copyForRoute(
+    GalleryPageState cached,
+    GalleryRepository repository,
+  ) {
+    galleryRepository = repository;
+    galleryProvider = cached.galleryProvider;
+    fromUrl = cached.fromUrl;
+    isRatinged = cached.isRatinged;
+    lastIndex = cached.lastIndex;
+    enableRead = cached.enableRead;
+    currentImagePage = cached.currentImagePage;
+    firstPageImage = List.of(cached.firstPageImage);
+    images.assignAll(cached.images);
+    comments.assignAll(cached.comments);
+  }
+
   final EhSettingService _ehSettingService = Get.find();
   DownloadController get _downloadController => Get.find();
 
@@ -68,7 +84,7 @@ class GalleryPageState {
   String get showKey => galleryProvider?.showKey ?? '';
 
   /// 当前缩略图页码
-  late int currentImagePage;
+  int currentImagePage = 0;
 
   // 正在获取href
   bool isImageInfoGeting = false;

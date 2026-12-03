@@ -1113,7 +1113,7 @@ class EhSettingService extends ProfileService {
       return;
     }
 
-    if (pageCtrlTag == gid) {
+    if (Get.find<ControllerTagService>().currGid == gid) {
       logger.d('剪贴板链接为当前展示的画廊 返回');
       return;
     }

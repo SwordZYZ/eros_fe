@@ -247,6 +247,9 @@ abstract class TabViewController extends GetxController {
       logger.t('reloadData length ${result?.gallerys?.length}');
 
       if (result == null) {
+        if (status.isLoading || status.isError) {
+          change(state, status: RxStatus.error());
+        }
         return;
       }
 
@@ -260,9 +263,12 @@ abstract class TabViewController extends GetxController {
       afterJump = false;
     } catch (err) {
       if (!ownsResultRequest(token)) return;
-      // change(state, status: RxStatus.error(err.toString()));
       final errmsg = err is HttpException ? err.message : '$err';
-      showToast(errmsg);
+      if (status.isLoading || status.isError) {
+        change(state, status: RxStatus.error(errmsg));
+      } else {
+        showToast(errmsg);
+      }
     } finally {
       if (ownsResultRequest(token)) {
         pageState = _failedPage?.error ?? PageState.None;
@@ -483,7 +489,9 @@ abstract class TabViewController extends GetxController {
 
   Future<void> onRefresh() async {
     _interruptResultRequest();
-    change(state, status: RxStatus.success());
+    if (!status.isLoading && !status.isError) {
+      change(state, status: RxStatus.success());
+    }
     logger.d('prevGid: $prevGid, prevPage $prevPage,  afterJump: $afterJump');
     if ((prevGid.isNotEmpty || prevPage >= 0) && afterJump) {
       logger.d('>>>>> loadPrevious');

@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:eros_fe/common/controller/advance_search_controller.dart';
-import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/extension.dart';
 import 'package:eros_fe/generated/l10n.dart';
@@ -23,6 +22,7 @@ class GalleryFilterView extends StatelessWidget {
   GalleryFilterView({
     Key? key,
     required this.catNum,
+    required this.searchController,
     required this.catNumChanged,
     this.catCrossAxisCount = 2,
   })  : filterController = Get.put(GalleryFilterController())!,
@@ -35,13 +35,7 @@ class GalleryFilterView extends StatelessWidget {
 
   final int catCrossAxisCount;
 
-  SearchPageController? get _searchPageController {
-    if (int.parse(searchPageCtrlTag) > 0) {
-      logger.t('searchPageCtrlDepth $searchPageCtrlTag');
-      return Get.find<SearchPageController>(tag: searchPageCtrlTag);
-    }
-    return null;
-  }
+  final SearchPageController searchController;
 
   Widget _getColumnNormal(BuildContext context) {
     return Obx(() {
@@ -49,29 +43,26 @@ class GalleryFilterView extends StatelessWidget {
           advanceSearchController.advanceSearch;
       return Column(
         children: <Widget>[
-          if (int.parse(searchPageCtrlTag) > 0)
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CupertinoSlidingSegmentedControl<SearchType>(
-                  children: <SearchType, Widget>{
-                    SearchType.normal: Text(L10n.of(context).tab_gallery)
-                        .marginSymmetric(horizontal: 8),
-                    SearchType.watched: Text(L10n.of(context).tab_watched)
-                        .marginSymmetric(horizontal: 8),
-                    SearchType.favorite: Text(L10n.of(context).tab_favorite)
-                        .marginSymmetric(horizontal: 8),
-                  },
-                  groupValue:
-                      _searchPageController?.searchType ?? SearchType.normal,
-                  onValueChanged: (SearchType? value) {
-                    _searchPageController?.searchType =
-                        value ?? SearchType.normal;
-                  },
-                ),
-              ],
-            ),
-          if (_searchPageController?.searchType != SearchType.favorite)
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CupertinoSlidingSegmentedControl<SearchType>(
+                children: <SearchType, Widget>{
+                  SearchType.normal: Text(L10n.of(context).tab_gallery)
+                      .marginSymmetric(horizontal: 8),
+                  SearchType.watched: Text(L10n.of(context).tab_watched)
+                      .marginSymmetric(horizontal: 8),
+                  SearchType.favorite: Text(L10n.of(context).tab_favorite)
+                      .marginSymmetric(horizontal: 8),
+                },
+                groupValue: searchController.searchType,
+                onValueChanged: (SearchType? value) {
+                  searchController.searchType = value ?? SearchType.normal;
+                },
+              ),
+            ],
+          ),
+          if (searchController.searchType != SearchType.favorite)
             GalleryCatFilter(
               // padding: const EdgeInsets.symmetric(vertical: 4.0),
               catNum: catNum,
@@ -79,7 +70,7 @@ class GalleryFilterView extends StatelessWidget {
               crossAxisCount: catCrossAxisCount,
               padding: const EdgeInsets.symmetric(vertical: 8),
             ),
-          if (_searchPageController?.searchType != SearchType.favorite)
+          if (searchController.searchType != SearchType.favorite)
             Container(
               child: Row(
                 children: <Widget>[
@@ -118,48 +109,38 @@ class GalleryFilterView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // SearchPageController? _searchPageController;
-    // if (int.parse(searchPageCtrlDepth) > 0) {
-    //   logger.d('searchPageCtrlDepth $searchPageCtrlDepth');
-    //   _searchPageController =
-    //       Get.find<SearchPageController>(tag: searchPageCtrlDepth);
-    // }
-
     return Obx(() {
       final Rx<AdvanceSearch> _advanceSearch =
           advanceSearchController.advanceSearch;
 
       final List<Widget> _listDft = <Widget>[
-        if (int.parse(searchPageCtrlTag) > 0)
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CupertinoSlidingSegmentedControl<SearchType>(
-                children: <SearchType, Widget>{
-                  SearchType.normal: Text(L10n.of(context).tab_gallery)
-                      .marginSymmetric(horizontal: 8),
-                  SearchType.watched: Text(L10n.of(context).tab_watched)
-                      .marginSymmetric(horizontal: 8),
-                  SearchType.favorite: Text(L10n.of(context).tab_favorite)
-                      .marginSymmetric(horizontal: 8),
-                },
-                groupValue:
-                    _searchPageController?.searchType ?? SearchType.normal,
-                onValueChanged: (SearchType? value) {
-                  _searchPageController?.searchType =
-                      value ?? SearchType.normal;
-                },
-              ),
-            ],
-          ),
-        if (_searchPageController?.searchType != SearchType.favorite)
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CupertinoSlidingSegmentedControl<SearchType>(
+              children: <SearchType, Widget>{
+                SearchType.normal: Text(L10n.of(context).tab_gallery)
+                    .marginSymmetric(horizontal: 8),
+                SearchType.watched: Text(L10n.of(context).tab_watched)
+                    .marginSymmetric(horizontal: 8),
+                SearchType.favorite: Text(L10n.of(context).tab_favorite)
+                    .marginSymmetric(horizontal: 8),
+              },
+              groupValue: searchController.searchType,
+              onValueChanged: (SearchType? value) {
+                searchController.searchType = value ?? SearchType.normal;
+              },
+            ),
+          ],
+        ),
+        if (searchController.searchType != SearchType.favorite)
           GalleryCatFilter(
             catNum: catNum,
             onCatNumChanged: catNumChanged,
             crossAxisCount: catCrossAxisCount,
             padding: const EdgeInsets.symmetric(vertical: 8),
           ),
-        if (_searchPageController?.searchType != SearchType.favorite)
+        if (searchController.searchType != SearchType.favorite)
           Container(
             child: Row(
               // mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -438,14 +419,14 @@ class GalleryFilterView extends StatelessWidget {
       ];
 
       if (advanceSearchController.enableAdvance &&
-          _searchPageController?.searchType != SearchType.favorite) {
+          searchController.searchType != SearchType.favorite) {
         _listDft.addAll(_listAdv);
-      } else if (_searchPageController?.searchType == SearchType.favorite) {
+      } else if (searchController.searchType == SearchType.favorite) {
         _listDft.addAll(_listFav);
       }
 
       final expand = advanceSearchController.enableAdvance &&
-          _searchPageController?.searchType != SearchType.favorite;
+          searchController.searchType != SearchType.favorite;
 
       return AnimatedContainer(
         height: min(context.height / 2, expand ? _kAdvanceHeight : _kHeight),

@@ -14,6 +14,9 @@ import 'package:get/get.dart';
 import 'gallery_page_state.dart';
 
 class GalleryFavController extends GetxController {
+  GalleryFavController({this.galleryTag});
+
+  final String? galleryTag;
   final RxBool _isLoading = false.obs;
 
   bool get isLoading => _isLoading.value;
@@ -39,7 +42,7 @@ class GalleryFavController extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    _pageController = Get.find(tag: pageCtrlTag);
+    _pageController = Get.find(tag: galleryTag ?? pageCtrlTag);
 
     _localFav.value = _pageState.localFav;
 

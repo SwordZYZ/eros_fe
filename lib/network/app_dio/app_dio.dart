@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:cookie_jar/cookie_jar.dart';
+import 'package:cupertino_http/cupertino_http.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
@@ -47,13 +48,13 @@ class AppDio with DioMixin implements Dio {
       baseUrl: dioConfig?.baseUrl ?? '',
       contentType: dioConfig?.contentType ?? Headers.formUrlEncodedContentType,
       connectTimeout: dioConfig?.connectTimeout != null
-          ? Duration(seconds: dioConfig!.connectTimeout)
+          ? Duration(milliseconds: dioConfig!.connectTimeout)
           : null,
       sendTimeout: dioConfig?.sendTimeout != null
-          ? Duration(seconds: dioConfig!.sendTimeout)
+          ? Duration(milliseconds: dioConfig!.sendTimeout)
           : null,
       receiveTimeout: dioConfig?.receiveTimeout != null
-          ? Duration(seconds: dioConfig!.receiveTimeout)
+          ? Duration(milliseconds: dioConfig!.receiveTimeout)
           : null,
       headers: <String, String>{
         'User-Agent': EHConst.CHROME_USER_AGENT,
@@ -66,7 +67,18 @@ class AppDio with DioMixin implements Dio {
     logger.t('dioConfig ${dioConfig?.toString()}');
 
     httpClientAdapter = Get.find<EhSettingService>().nativeHttpClientAdapter
-        ? NativeAdapter()
+        ? NativeAdapter(
+            createCupertinoConfiguration: () {
+              // Dio controls which requests may reuse cached responses.
+              final configuration =
+                  URLSessionConfiguration.defaultSessionConfiguration()
+                    ..cache = null;
+              if (this.options.receiveTimeout case final timeout?) {
+                configuration.timeoutIntervalForRequest = timeout;
+              }
+              return configuration;
+            },
+          )
         : AppHttpAdapter(
             proxy: dioConfig?.proxy ?? '',
             skipCertificate: dioConfig?.domainFronting,

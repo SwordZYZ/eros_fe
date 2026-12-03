@@ -34,7 +34,7 @@ class ViewExtState {
           break;
         case LoadFrom.gallery:
           galleryPageController =
-              Get.find<GalleryPageController>(tag: pageCtrlTag);
+              Get.find<GalleryPageController>(tag: vr.galleryTag ?? pageCtrlTag);
           gid = galleryPageController?.gState.gid;
           break;
         case LoadFrom.archiver:

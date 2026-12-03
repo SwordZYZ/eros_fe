@@ -54,21 +54,29 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
   static const _inlinePaginationMinWidth = 450.0;
   static const _minimumTitleScale = 0.8;
 
-  final String _tag = searchPageCtrlTag;
+  late final String _tag;
   late SearchPageController controller;
+  bool _initialized = false;
 
   GlobalKey centerKey = GlobalKey();
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    final arguments = ModalRoute.of(context)?.settings.arguments;
+    final repository = arguments is SearchRepository
+        ? arguments
+        : const SearchRepository();
+    _tag = repository.routeTag ?? searchPageCtrlTag;
 
     if (Get.isRegistered<SearchPageController>(tag: _tag)) {
       logger.d('find SearchPageController $_tag');
       controller = Get.find<SearchPageController>(tag: _tag);
     } else {
       logger.d('put SearchPageController $_tag');
-      controller = Get.put(SearchPageController(), tag: _tag);
+      controller = Get.put(SearchPageController(repository: repository), tag: _tag);
     }
 
     // controller.initStateAddPostFrameCallback(context);
@@ -189,7 +197,8 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
               child: Row(
                 children: [
                   Expanded(
-                    child: const SearchTextFieldIn(
+                    child: SearchTextFieldIn(
+                      controller: controller,
                       iconOpacity: 1.0,
                       multiline: true,
                     ).paddingSymmetric(horizontal: 12, vertical: 4),
@@ -265,7 +274,9 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
               sliver: SliverToBoxAdapter(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: controller.onEditingComplete,
+                  onTap: () => controller.onEditingComplete(
+                    sourceRoute: ModalRoute.of(context),
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -339,6 +350,7 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
                             padding: const EdgeInsets.only(
                                 left: 4, top: 4, bottom: 4),
                             child: SearchTextFieldIn(
+                              controller: controller,
                               multiline: true,
                               iconOpacity: iconOpacity,
                             ),
@@ -380,12 +392,15 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
             border: _kDefaultNavBarBorder,
           ),
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: const Row(
+          child: Row(
             children: <Widget>[
               Expanded(
                 child: Padding(
-                  padding: EdgeInsets.only(left: 4, top: 4, bottom: 4),
-                  child: SearchTextFieldIn(multiline: true),
+                  padding: const EdgeInsets.only(left: 4, top: 4, bottom: 4),
+                  child: SearchTextFieldIn(
+                    controller: controller,
+                    multiline: true,
+                  ),
                 ),
               ),
             ],
@@ -643,7 +658,10 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
 
   Widget _getInitView() {
     return GetBuilder<SearchPageController>(
-      tag: searchPageCtrlTag,
+      key: const ValueKey(ListType.init),
+      global: false,
+      init: controller,
+      autoRemove: false,
       id: GetIds.SEARCH_INIT_VIEW,
       builder: (SearchPageController sPageController) {
         final List<Widget> searchHistoryButtonList =
@@ -736,8 +754,10 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
 
   Widget _buildListView(BuildContext context) {
     return GetBuilder<SearchPageController>(
+      key: const ValueKey(ListType.gallery),
       global: false,
       init: controller,
+      autoRemove: false,
       id: controller.listViewId,
       builder: (logic) {
         final status = logic.status;
@@ -759,7 +779,8 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
             child: Container(
               padding: const EdgeInsets.only(bottom: 50),
               child: GalleryErrorPage(
-                onTap: () => controller.onEditingComplete(),
+                  onTap: logic.reloadData,
+                  error: L10n.of(context).list_load_more_fail,
               ),
             ).autoCompressKeyboard(Get.context!),
           );
@@ -903,7 +924,7 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
                 size: 20,
               ),
               onPressed: () {
-                showFilterSetting();
+                showFilterSetting(searchController: controller);
               },
             ),
 
@@ -943,26 +964,17 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
 class SearchTextFieldIn extends StatelessWidget {
   const SearchTextFieldIn({
     super.key,
+    required this.controller,
     this.multiline = false,
     this.iconOpacity = 0.0,
   });
 
-  // SearchPageController get controller => Get.find(tag: searchPageCtrlTag);
+  final SearchPageController controller;
   final bool multiline;
   final double iconOpacity;
 
   @override
   Widget build(BuildContext context) {
-    SearchPageController controller;
-    if (Get.isRegistered(tag: searchPageCtrlTag)) {
-      controller = Get.find(tag: searchPageCtrlTag);
-    } else {
-      controller = Get.put(
-        SearchPageController(),
-        tag: searchPageCtrlTag,
-      );
-    }
-
     return Obx(() {
       ehTheme.isDarkMode;
       return KeyboardVisibilityBuilder(builder: (context, isKeyboardVisible) {
@@ -989,10 +1001,9 @@ class SearchTextFieldIn extends StatelessWidget {
             ),
             onPressed: () {},
           ),
-          suffix: GetBuilder<SearchPageController>(
-            id: GetIds.SEARCH_CLEAR_BTN,
-            tag: searchPageCtrlTag,
-            builder: (SearchPageController controller) {
+          suffix: ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller.searchTextController,
+            builder: (context, _, child) {
               return Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1026,15 +1037,19 @@ class SearchTextFieldIn extends StatelessWidget {
                       });
                     }),
                   if (controller.textIsGalleryUrl)
-                    GestureDetector(
-                      onTap: controller.jumpToGallery,
+                    CupertinoButton(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size.square(32),
+                      onPressed: () => controller.jumpToGallery(
+                        sourceRoute: ModalRoute.of(context),
+                      ),
                       child: FaIcon(
                         FontAwesomeIcons.circleArrowRight,
                         size: 20.0,
                         color: CupertinoDynamicColor.resolve(
                                 _kClearButtonColor, Get.context!)
                             .withOpacity(iconOpacity),
-                      ).paddingSymmetric(horizontal: 6),
+                      ),
                     ),
                   if (controller.textIsNotEmpty && !controller.textIsGalleryUrl)
                     GestureDetector(
@@ -1075,8 +1090,11 @@ class SearchTextFieldIn extends StatelessWidget {
           padding: const EdgeInsetsDirectional.fromSTEB(0, 6, 5, 6),
           controller: controller.searchTextController,
           autofocus: controller.autofocus,
-          onEditingComplete: controller.onEditingComplete,
+          onSubmitted: (_) => controller.onEditingComplete(
+            sourceRoute: ModalRoute.of(context),
+          ),
           focusNode: controller.searchFocusNode,
+          keyboardType: TextInputType.text,
           maxLines: (isKeyboardVisible && multiline) ? null : 1,
           textInputAction: TextInputAction.search,
         );

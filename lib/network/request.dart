@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cookie_jar/cookie_jar.dart';
@@ -20,22 +21,17 @@ import 'app_dio/pdio.dart';
 Options getCacheOptions({
   bool refresh = false,
   bool forceCache = true,
-}) {
-  final options = Api.cacheOption
-      .copyWith(
-        policy: refresh ? CachePolicy.refresh : CachePolicy.request,
-      )
-      .toOptions();
-
-  final forceCacheOptions = Api.cacheOption
-      .copyWith(
-        policy:
-            refresh ? CachePolicy.refreshForceCache : CachePolicy.forceCache,
-      )
-      .toOptions();
-
-  return forceCache ? forceCacheOptions : options;
-}
+  bool allowStaleOnError = true,
+}) => Api.cacheOption
+    .copyWith(
+      policy: forceCache
+          ? (refresh ? CachePolicy.refreshForceCache : CachePolicy.forceCache)
+          : (refresh ? CachePolicy.refresh : CachePolicy.request),
+      hitCacheOnErrorExcept: allowStaleOnError
+          ? null
+          : const Nullable<List<int>>(null),
+    )
+    .toOptions();
 
 Future<GalleryList?> getGallery({
   PageType? pageType,
@@ -127,58 +123,86 @@ Future<GalleryList?> getGallery({
 
   logger.t('url:$_url $_params');
 
-  DioHttpResponse httpResponse = await dioHttpClient.get(
-    _url,
-    queryParameters: _params,
-    httpTransformer:
-        isFav ? FavoriteListHttpTransformer() : GalleryListHttpTransformer(),
-    options: getCacheOptions(refresh: refresh),
-    cancelToken: cancelToken,
-  );
-
-  if (httpResponse.error is ListDisplayModeException) {
-    logger.d('ListDisplayModeException');
-    logger.d(' inline_set dml');
-    _params['inline_set'] = 'dm_l';
-
-    httpResponse = await dioHttpClient.get(
-      _url,
-      queryParameters: _params,
-      httpTransformer:
-          isFav ? FavoriteListHttpTransformer() : GalleryListHttpTransformer(),
-      options: getCacheOptions(refresh: true),
-      cancelToken: cancelToken,
-    );
-  }
-
-  if (httpResponse.error is FavOrderException) {
-    final _order = (httpResponse.error as FavOrderException).order;
-    _params['inline_set'] = _order;
-    logger.e('FavOrderException, need change order inline_set=$_order');
-    _params.removeWhere((key, value) => key == 'page');
-
-    logger.d('ff $_url ${_params}');
-    httpResponse = await dioHttpClient.get(
-      _url,
-      queryParameters: _params,
-      httpTransformer:
-          isFav ? FavoriteListHttpTransformer() : GalleryListHttpTransformer(),
-      options: getCacheOptions(refresh: false)
-        ..followRedirects = true
-        ..validateStatus = (status) => (status ?? 0) < 500,
-      cancelToken: cancelToken,
-    );
-  }
-
-  if (httpResponse.ok && httpResponse.data is GalleryList) {
-    return httpResponse.data as GalleryList;
-  } else {
-    logger.d('${httpResponse.error.runtimeType}');
-    if (httpResponse.error is CancelException) {
-      return const GalleryList();
+  // Bound the complete operation, including interceptors and native clients.
+  // A timeout cancels the transport without invalidating the caller's result
+  // token, so the current search or refresh can show its failure.
+  final requestToken = CancelToken();
+  void cancelTransport(Object? reason) {
+    if (!requestToken.isCancelled) {
+      requestToken.cancel(reason);
     }
-    throw httpResponse.error ?? EhError(error: 'getGallery error');
   }
+
+  if (cancelToken != null) {
+    if (cancelToken.isCancelled) return const GalleryList();
+    unawaited(cancelToken.whenCancel.then(cancelTransport));
+  }
+
+  Future<GalleryList> request() async {
+    DioHttpResponse httpResponse = await dioHttpClient.get(
+      _url,
+      queryParameters: _params,
+      httpTransformer: isFav
+          ? FavoriteListHttpTransformer()
+          : GalleryListHttpTransformer(),
+      options: getCacheOptions(refresh: refresh, allowStaleOnError: !refresh),
+      cancelToken: requestToken,
+    );
+
+    if (httpResponse.error is ListDisplayModeException) {
+      logger.d('ListDisplayModeException');
+      logger.d(' inline_set dml');
+      _params['inline_set'] = 'dm_l';
+
+      httpResponse = await dioHttpClient.get(
+        _url,
+        queryParameters: _params,
+        httpTransformer: isFav
+            ? FavoriteListHttpTransformer()
+            : GalleryListHttpTransformer(),
+        options: getCacheOptions(refresh: true, allowStaleOnError: !refresh),
+        cancelToken: requestToken,
+      );
+    }
+
+    if (httpResponse.error is FavOrderException) {
+      final _order = (httpResponse.error as FavOrderException).order;
+      _params['inline_set'] = _order;
+      logger.e('FavOrderException, need change order inline_set=$_order');
+      _params.removeWhere((key, value) => key == 'page');
+
+      logger.d('ff $_url $_params');
+      httpResponse = await dioHttpClient.get(
+        _url,
+        queryParameters: _params,
+        httpTransformer: isFav
+            ? FavoriteListHttpTransformer()
+            : GalleryListHttpTransformer(),
+        options: getCacheOptions(refresh: refresh, allowStaleOnError: !refresh)
+          ..followRedirects = true
+          ..validateStatus = (status) => (status ?? 0) < 500,
+        cancelToken: requestToken,
+      );
+    }
+
+    if (httpResponse.ok && httpResponse.data is GalleryList) {
+      return httpResponse.data as GalleryList;
+    } else {
+      logger.d('${httpResponse.error.runtimeType}');
+      if (httpResponse.error is CancelException) {
+        return const GalleryList();
+      }
+      throw httpResponse.error ?? EhError(error: 'getGallery error');
+    }
+  }
+
+  return request().timeout(
+    Duration(milliseconds: globalDioConfig.receiveTimeout),
+    onTimeout: () {
+      cancelTransport('Gallery request timed out');
+      throw NetworkException(message: 'Gallery request timed out');
+    },
+  );
 }
 
 Future<void> cleanCookie(String name) async {

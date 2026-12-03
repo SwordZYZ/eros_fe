@@ -80,7 +80,6 @@ const Map<ReadOrientation, DeviceOrientation> orientationMap = {
 
 class GetIds {
   static const String SEARCH_INIT_VIEW = 'InitView';
-  static const String SEARCH_CLEAR_BTN = 'SEARCH_CLEAR_BTN';
   static const String IMAGE_VIEW_SLIDER = 'PageSlider';
   static const String IMAGE_VIEW = '_buildPhotoViewGallery';
   static const String IMAGE_VIEW_SER = 'GalleryImage_';

@@ -8,11 +8,13 @@ import 'package:get/get.dart';
 
 /// 收藏操作处理类
 class GalleryFavButton extends StatelessWidget {
-  const GalleryFavButton({Key? key}) : super(key: key);
+  const GalleryFavButton({super.key, this.galleryTag});
+
+  final String? galleryTag;
 
   static const horizontalMargin = 10.0;
 
-  GalleryFavController get _favController => Get.find(tag: pageCtrlTag);
+  GalleryFavController get _favController => Get.find(tag: galleryTag ?? pageCtrlTag);
 
   @override
   Widget build(BuildContext context) {

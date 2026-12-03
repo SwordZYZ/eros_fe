@@ -16,7 +16,9 @@ import 'gallery_page_controller.dart';
 import 'gallery_page_state.dart';
 
 class TagInfoController extends GetxController {
-  TagInfoController();
+  TagInfoController({this.galleryTag});
+
+  final String? galleryTag;
   late GalleryPageController pageController;
   GalleryPageState get _pageState => pageController.gState;
   GalleryProvider? get _item => _pageState.galleryProvider;
@@ -38,7 +40,7 @@ class TagInfoController extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    pageController = Get.find(tag: pageCtrlTag);
+    pageController = Get.find(tag: galleryTag ?? pageCtrlTag);
     tagsTextController.addListener(_delayedSearch);
   }
 

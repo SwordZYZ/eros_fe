@@ -4,6 +4,7 @@ import 'package:eros_fe/const/const.dart';
 import 'package:eros_fe/const/theme_colors.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/pages/filter/gallery_filter_view.dart';
+import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
 import 'package:eros_fe/utils/logger.dart';
 import 'package:eros_fe/utils/utility.dart';
 import 'package:eros_fe/utils/vibrate.dart';
@@ -269,7 +270,7 @@ class AdvanceSearchSwitchItem extends StatelessWidget {
 
 /// 设置类型筛选
 /// 弹出toast 全局维护cat的值
-Future<void> showFilterSetting() async {
+Future<void> showFilterSetting({required SearchPageController searchController}) async {
   final EhSettingService _ehSettingService = Get.find();
   return showCupertinoDialog<void>(
     context: Get.overlayContext!,
@@ -278,6 +279,7 @@ Future<void> showFilterSetting() async {
       return CupertinoAlertDialog(
         title: Text(L10n.of(context).search),
         content: GalleryFilterView(
+          searchController: searchController,
           catNum: _ehSettingService.catFilter.value,
           catNumChanged: (int toNum) {
             _ehSettingService.catFilter.value = toNum;

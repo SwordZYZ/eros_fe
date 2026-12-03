@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:blur/blur.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
+import 'package:eros_fe/route/back_destination_title.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -31,9 +33,13 @@ class SearchImagePage extends GetView<SearchImageController> {
 
   @override
   Widget build(BuildContext context) {
+    const title = 'Search image';
+    BackDestinationTitle.register(context, title);
     return EhPageScaffold(
-      navigationBar: const CupertinoNavigationBar(
-        middle: Text('Search image'),
+      navigationBar: WindowAwareToolbar(
+        enabled: WindowAwareToolbar.isEnabled(context),
+        useNavigationBackLabel: true,
+        title: const Text(title),
       ),
       child: Container(
         child: CustomScrollView(

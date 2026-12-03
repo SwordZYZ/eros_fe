@@ -29,11 +29,13 @@ class ViewRepository {
     this.files,
     this.asyncArchives,
     required this.gid,
+    this.galleryTag,
   });
 
   final int index;
   final List<String>? files;
   final String gid;
+  final String? galleryTag;
   final LoadFrom loadType;
   final List<AsyncArchiveFile>? asyncArchives;
 }

@@ -77,3 +77,30 @@ fonts/OpenMoji-Color.ttf
 /artifacts/
 /IPA/
 /MERGE_REVIEW_*.md
+
+# Local development and agent instructions
+/AGENTS.md
+/docs/agent-roles.md
+/docs/ios-build-lock.md
+/docs/ios-development.md
+/docs/ios-ipa-version.md
+/docs/temporary-files.md
+
+# Local task notes, verification records and evidence
+/docs/work/
+/docs/favorite-ipad-verification.md
+/docs/favorites-tab-acceptance.md
+/docs/ios-lockscreen-validation.md
+/docs/ios-tag-translation-device-validation.md
+/docs/ipad-gallery-back-verification.md
+/docs/ipad-i2-612-619-review.md
+/docs/ipad-i2-review-device-checklist.md
+/docs/ipad-magnet-share-verification.md
+/docs/ipad-n1-device-checklist.md
+/docs/ipad-n3-device-checklist.md
+/docs/ipad-n3-review.md
+/docs/ipad-navigation-todo.md
+/docs/ipad-repair-tasks.md
+/docs/ipad-settings-avatar-verification.md
+/docs/ipad-split-divider-validation.md
+/docs/known-issues.md

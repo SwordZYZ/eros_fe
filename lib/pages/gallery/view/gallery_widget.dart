@@ -231,10 +231,11 @@ class ReadButton extends StatelessWidget {
   ReadButton({
     super.key,
     required this.gid,
-  });
+    String? galleryTag,
+  }) : _pageController = Get.find(tag: galleryTag ?? pageCtrlTag);
   final String gid;
 
-  final GalleryPageController _pageController = Get.find(tag: pageCtrlTag);
+  final GalleryPageController _pageController;
   GalleryPageState get _pageState => _pageController.gState;
 
   @override

@@ -31,9 +31,11 @@ typedef ImageCallback = GalleryImage Function(GalleryImage image);
 
 class GalleryPageController extends GetxController
     with StateMixin<GalleryProvider> {
-  GalleryPageController({this.routeGid});
+  GalleryPageController({this.routeGid, this.routeScoped = false});
 
   final String? routeGid;
+  final bool routeScoped;
+  ({int page, bool Function()? canOpen})? _pendingJump;
   late final String galleryTag = routeGid ?? pageCtrlTag;
 
   late final GalleryPageState gState;
@@ -69,6 +71,10 @@ class GalleryPageController extends GetxController
     final tag = galleryTag;
     logger.d('>>>> get GalleryRepository tag $tag');
     final galleryRepository = Get.find<GalleryRepository>(tag: tag);
+    final jumpPage = galleryRepository.jumpSer;
+    if (jumpPage != null) {
+      _pendingJump = (page: jumpPage, canOpen: null);
+    }
     bool isStateFromCache = false;
 
     if (galleryRepository.url != null && galleryRepository.url!.isNotEmpty) {
@@ -83,6 +89,7 @@ class GalleryPageController extends GetxController
 
       if (!_loadDataFromCache(
         gid,
+        galleryRepository,
         isStateFromCacheChange: (val) => isStateFromCache = val,
       )) {
         gState = GalleryPageState();
@@ -93,6 +100,7 @@ class GalleryPageController extends GetxController
     } else {
       if (!_loadDataFromCache(
         galleryRepository.item?.gid ?? '',
+        galleryRepository,
         isStateFromCacheChange: (val) => isStateFromCache = val,
       )) {
         gState = GalleryPageState();
@@ -112,11 +120,14 @@ class GalleryPageController extends GetxController
           .listenGalleryCache(gState.galleryProvider?.gid ?? '')
           .listen((_galleryCache) =>
               gState.lastIndex = _galleryCache?.lastIndex ?? 0);
+    } else {
+      _showPendingJump();
     }
   }
 
   @override
   void onClose() {
+    _pendingJump = null;
     scrollController = null;
     logger.t('onClose GalleryPageController $pageCtrlTag');
     super.onClose();
@@ -135,10 +146,7 @@ class GalleryPageController extends GetxController
 
       gState.enableRead = true;
 
-      // 跳转提示dialog
-      if (gState.galleryRepository?.jumpSer != null) {
-        startReadDialog(gState.galleryRepository!.jumpSer!);
-      }
+      _showPendingJump();
     } catch (err, stack) {
       logger.e('$err\n$stack');
       String errMsg = err.toString();
@@ -191,7 +199,7 @@ class GalleryPageController extends GetxController
         fetchedGalleryProvider = providerCache;
       } else {
         // 网络请求画廊数据
-        fetchedGalleryProvider = await getGalleryDetail(
+        fetchedGalleryProvider = await fetchGalleryDetail(
           url: gState.galleryProvider?.url ?? '',
           refresh: refresh,
         );
@@ -207,9 +215,8 @@ class GalleryPageController extends GetxController
 
       if (fetchedGalleryProvider != null) {
         final current = gState.galleryProvider;
-        final tag = gState.gid;
-        final favorite = Get.isRegistered<GalleryFavController>(tag: tag)
-            ? Get.find<GalleryFavController>(tag: tag)
+        final favorite = Get.isRegistered<GalleryFavController>(tag: galleryTag)
+            ? Get.find<GalleryFavController>(tag: galleryTag)
             : null;
         final favoriteChanged =
             favoriteAtStart != (current?.favcat, current?.favTitle);
@@ -285,13 +292,22 @@ class GalleryPageController extends GetxController
     }
   }
 
+  @protected
+  Future<GalleryProvider?> fetchGalleryDetail({
+    required String url,
+    required bool refresh,
+  }) => getGalleryDetail(url: url, refresh: refresh);
+
   bool _loadDataFromCache(
-    String gid, {
+    String gid,
+    GalleryRepository repository, {
     ValueChanged<bool>? isStateFromCacheChange,
   }) {
     final stateFromCache = _galleryCacheController.getGalleryPageState(gid);
     if (stateFromCache != null) {
-      gState = stateFromCache;
+      gState = routeScoped
+          ? GalleryPageState.copyForRoute(stateFromCache, repository)
+          : stateFromCache;
       isStateFromCacheChange?.call(true);
       change(gState.galleryProvider, status: RxStatus.success());
       _analytics(gState.galleryProvider);
@@ -389,7 +405,38 @@ class GalleryPageController extends GetxController
     }
   }
 
-  Future<void> startReadDialog(int ser) async {
+  void requestReadPage(int page, {bool Function()? canOpen}) {
+    _pendingJump = (page: page, canOpen: canOpen);
+    _showPendingJump();
+  }
+
+  bool _canReadPage(int page) =>
+      !isClosed &&
+      gState.enableRead &&
+      page > 0 &&
+      page <= (int.tryParse(gState.galleryProvider?.filecount ?? '') ?? 0);
+
+  void _showPendingJump() {
+    if (_pendingJump == null || isClosed || !gState.enableRead) {
+      return;
+    }
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      final jump = _pendingJump;
+      if (jump == null || isClosed || !gState.enableRead) {
+        return;
+      }
+      _pendingJump = null;
+      if (_canReadPage(jump.page) &&
+          pageCtrlTag == galleryTag &&
+          (jump.canOpen?.call() ?? true)) {
+        _showReadDialog(jump.page);
+      }
+    });
+    binding.ensureVisualUpdate();
+  }
+
+  Future<void> _showReadDialog(int ser) async {
     await showCupertinoDialog<void>(
       context: Get.overlayContext!,
       barrierDismissible: true,
@@ -412,7 +459,13 @@ class GalleryPageController extends GetxController
               ),
               onPressed: () {
                 Get.back();
-                NavigatorUtil.goGalleryViewPage(ser - 1, gState.gid);
+                if (_canReadPage(ser)) {
+                  NavigatorUtil.goGalleryViewPage(
+                    ser - 1,
+                    gState.gid,
+                    galleryTag: galleryTag,
+                  );
+                }
               },
             ),
           ],
@@ -425,7 +478,7 @@ class GalleryPageController extends GetxController
   Future<void> _reloadData() async {
     gState.isRefresh = true;
     try {
-      Get.find<TorrentController>(tag: pageCtrlTag).isRefresh = true;
+      Get.find<TorrentController>(tag: galleryTag).isRefresh = true;
     } catch (e) {
       logger.e('$e');
     }
@@ -438,10 +491,7 @@ class GalleryPageController extends GetxController
 
   Future<void> handOnRefreshAfterErr() async {
     change(null, status: RxStatus.loading());
-    _fetchData(refresh: true).then((GalleryProvider? value) {
-      gState.enableRead = true;
-      change(value, status: RxStatus.success());
-    });
+    await _loadData(refresh: true);
   }
 
   bool _isInLocalFav(String gid) {
@@ -726,7 +776,7 @@ class GalleryPageController extends GetxController
     if (_rult != null && _rult is String) {
       logger.t('addTag $_rult');
       final TagInfoController? controller =
-          Get.put(TagInfoController(), tag: pageCtrlTag);
+          Get.put(TagInfoController(galleryTag: galleryTag), tag: galleryTag);
       controller?.tagVoteUp(_rult);
     }
   }

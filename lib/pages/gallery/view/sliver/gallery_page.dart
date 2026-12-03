@@ -37,28 +37,37 @@ class GalleryPage extends StatefulWidget {
 
 class _GalleryPageState extends State<GalleryPage> {
   late final GalleryPageController _controller;
-  late final _tag = widget.gid ?? pageCtrlTag;
+  late final String _tag;
+  bool _routeScoped = false;
+  bool _initialized = false;
 
   GalleryPageState get pageState => _controller.gState;
 
   @override
-  void initState() {
-    super.initState();
-    // _controller = Get.put(GalleryPageController(), tag: _tag);
-    Get.lazyPut<GalleryPageController>(
-      () => GalleryPageController(routeGid: _tag),
-      tag: _tag,
-      fenix: true,
-    );
-    _controller = Get.find(tag: _tag);
-    initPageController(tag: _tag);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialized) {
+      _initialized = true;
+      final argument = ModalRoute.of(context)?.settings.arguments;
+      _routeScoped = widget.gid == null && argument is String;
+      _tag = widget.gid ?? (_routeScoped ? argument as String : pageCtrlTag);
+      Get.lazyPut<GalleryPageController>(
+        () => GalleryPageController(routeGid: _tag, routeScoped: _routeScoped),
+        tag: _tag,
+        fenix: !_routeScoped,
+      );
+      _controller = Get.find(tag: _tag);
+      initPageController(tag: _tag);
+    }
+    _controller.scrollController = PrimaryScrollController.of(context);
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-
-    _controller.scrollController = PrimaryScrollController.of(context);
+  void dispose() {
+    if (_routeScoped) {
+      Get.delete<GalleryPageController>(tag: _tag);
+    }
+    super.dispose();
   }
 
   @override
@@ -77,8 +86,8 @@ class _GalleryPageState extends State<GalleryPage> {
         ),
         EhCupertinoSliverRefreshControl(onRefresh: _controller.handOnRefresh),
         if (showSubtitleBelowBar)
-          const SliverToBoxAdapter(
-            child: _GallerySubtitle(belowNavigationBar: true),
+          SliverToBoxAdapter(
+            child: _GallerySubtitle(tag: _tag, belowNavigationBar: true),
           ),
         GalleryHeadTile(controller: _controller),
         GalleryBody(controller: _controller),
@@ -127,7 +136,7 @@ class GalleryNavigationBar extends StatelessWidget {
     final backLabel = NavigationBackLabel.of(context);
     final leading = NavigationBackLabel.longTitleButton(backLabel);
     final subtitle = showLargeSubtitle
-        ? const _GallerySubtitle()
+        ? _GallerySubtitle(tag: controller.galleryTag)
         : const SizedBox.shrink();
     final title = Obx(
         () {
@@ -137,7 +146,7 @@ class GalleryNavigationBar extends StatelessWidget {
             curve: Curves.ease,
             child: GetBuilder<GalleryPageController>(
               id: GetIds.PAGE_VIEW_HEADER,
-              tag: pageCtrlTag,
+              tag: controller.galleryTag,
               builder: (logic) {
                 return NavigationBarImage(
                   imageUrl: logic.gState.galleryProvider?.imgUrl ?? '',
@@ -232,7 +241,10 @@ class GalleryNavigationBar extends StatelessWidget {
             key: const ValueKey('ReadButton'),
             mainAxisSize: MainAxisSize.min,
             children: [
-              ReadButton(gid: provider?.gid ?? '0').paddingOnly(right: 4),
+              ReadButton(
+                gid: provider?.gid ?? '0',
+                galleryTag: controller.galleryTag,
+              ).paddingOnly(right: 4),
             ],
           ),
           crossFadeState: pageState.hideNavigationBtn
@@ -275,7 +287,9 @@ class GalleryNavigationBar extends StatelessWidget {
 }
 
 class _GallerySubtitle extends StatelessWidget {
-  const _GallerySubtitle({this.belowNavigationBar = false});
+  const _GallerySubtitle({required this.tag, this.belowNavigationBar = false});
+
+  final String tag;
 
   final bool belowNavigationBar;
 
@@ -283,7 +297,7 @@ class _GallerySubtitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return GetBuilder<GalleryPageController>(
       id: GetIds.PAGE_VIEW_HEADER,
-      tag: pageCtrlTag,
+      tag: tag,
       builder: (logic) => Obx(() {
         final subtitle = logic.gState.subTitle;
         if (subtitle.trim().isEmpty) {
@@ -339,6 +353,7 @@ class GalleryHeadTile extends StatelessWidget {
           child: GalleryObxSliver(
             (state) => GalleryHeaderSliver(
               initGalleryProvider: state,
+              pageController: controller,
               tabTag: tabTag,
             ),
             pageController: controller,
@@ -348,6 +363,7 @@ class GalleryHeadTile extends StatelessWidget {
         GallerySliverSafeArea(
           child: GalleryHeaderSliver(
             initGalleryProvider: provider,
+            pageController: controller,
             tabTag: tabTag,
           ),
         ),

@@ -21,18 +21,21 @@ class GalleryHeaderSliver extends StatelessWidget {
     Key? key,
     required this.initGalleryProvider,
     this.tabTag,
+    this.pageController,
   }) : super(key: key);
 
   final GalleryProvider initGalleryProvider;
   final Object? tabTag;
+  final GalleryPageController? pageController;
 
   GalleryPageController get _controller =>
-      Get.find<GalleryPageController>(tag: pageCtrlTag);
+      pageController ?? Get.find<GalleryPageController>(tag: pageCtrlTag);
 
   GalleryPageState get _pageState => _controller.gState;
 
   @override
   Widget build(BuildContext context) {
+    final inRightPane = RightPaneNavigator.idFor(context) != null;
     return SliverPadding(
       padding: const EdgeInsets.all(kPadding),
       sliver: MultiSliver(
@@ -42,7 +45,9 @@ class GalleryHeaderSliver extends StatelessWidget {
               SizedBox(
                 height: kHeaderHeight,
                 child: HeroMode(
-                  enabled: _pageState.hideNavigationBtn || isLayoutLarge,
+                  // The root navigator also visits the home list's cover.
+                  enabled: !inRightPane &&
+                      (_pageState.hideNavigationBtn || isLayoutLarge),
                   child: CoverImage(
                     imageUrl: initGalleryProvider.imgUrl!,
                     heroTag: '${initGalleryProvider.gid}_cover_$tabTag',
@@ -51,9 +56,9 @@ class GalleryHeaderSliver extends StatelessWidget {
               ),
               Expanded(
                 child: GetBuilder<GalleryPageController>(
-                  assignId: true,
+                  autoRemove: false,
                   id: GetIds.PAGE_VIEW_HEADER,
-                  tag: pageCtrlTag,
+                  tag: _controller.galleryTag,
                   builder: (logic) {
                     final _pageState = logic.gState;
                     return ConstrainedBox(
@@ -81,9 +86,10 @@ class GalleryHeaderSliver extends StatelessWidget {
                             overflowAlignment: OverflowBarAlignment.end,
                             overflowSpacing: 6,
                             children: [
-                              const GalleryFavButton(),
+                              GalleryFavButton(galleryTag: _controller.galleryTag),
                               ReadButton(
                                 gid: initGalleryProvider.gid ?? '',
+                                galleryTag: _controller.galleryTag,
                               ).paddingOnly(
                                 right: GalleryFavButton.horizontalMargin,
                               ),
@@ -205,8 +211,8 @@ class GalleryInfoBarSliver extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         margin: const EdgeInsets.symmetric(vertical: 4),
         child: GetBuilder<GalleryPageController>(
-          assignId: true,
-          tag: pageCtrlTag,
+          autoRemove: false,
+          tag: pageController.galleryTag,
           id: GetIds.PAGE_VIEW_HEADER,
           builder: (logic) {
             final GalleryPageState _pageState = logic.gState;

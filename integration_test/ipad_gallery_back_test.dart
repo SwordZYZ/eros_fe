@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart' show CancelToken;
@@ -20,6 +21,7 @@ import 'package:eros_fe/index.dart';
 import 'package:eros_fe/main.dart' as app;
 import 'package:eros_fe/pages/gallery/controller/comment_controller.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_fav_controller.dart';
+import 'package:eros_fe/pages/gallery/controller/gallery_page_controller.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_page_state.dart';
 import 'package:eros_fe/pages/gallery/gallery_repository.dart';
 import 'package:eros_fe/pages/gallery/view/add_tags_page.dart';
@@ -30,6 +32,8 @@ import 'package:eros_fe/pages/gallery/view/gallery_widget.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/gallery_page.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/header_sliver.dart';
 import 'package:eros_fe/pages/gallery/view/sliver/slivers.dart';
+import 'package:eros_fe/pages/image_view/controller/view_controller.dart';
+import 'package:eros_fe/pages/image_view/view/view_page.dart';
 import 'package:eros_fe/pages/controller/favorite_sel_controller.dart';
 import 'package:eros_fe/pages/item/gallery_item.dart';
 import 'package:eros_fe/pages/tab/controller/download_view_controller.dart';
@@ -46,6 +50,7 @@ import 'package:eros_fe/pages/tab/fetch_list.dart'
 import 'package:eros_fe/pages/tab/view/download_page.dart';
 import 'package:eros_fe/pages/tab/view/empty.dart';
 import 'package:eros_fe/pages/tab/view/history_page.dart';
+import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/pages/tab/view/home_page_large.dart';
 import 'package:eros_fe/pages/tab/view/quick_search_page.dart';
 import 'package:eros_fe/pages/tab/view/resizable_split_view.dart';
@@ -60,6 +65,7 @@ import 'package:eros_fe/store/db/entity/tag_translat.dart';
 import 'package:eros_fe/widget/cupertino/scroll_to_top_title.dart';
 import 'package:eros_fe/widget/cupertino/window_aware_toolbar.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
+import 'package:eros_fe/widget/image/eh_cached_network_image.dart' show imageCacheManager;
 import 'package:eros_fe/widget/link_scroll_bar.dart';
 import 'package:eros_fe/widget/rating_bar.dart';
 import 'package:flutter/cupertino.dart';
@@ -157,7 +163,34 @@ class _PagedFixtureList extends _FixtureList {
   }
 }
 
+class _OfflineGalleryCache extends GalleryCacheController {
+  @override
+  Future<GalleryCache?> getRemote(String gid) async => null;
+}
+
+class _GalleryDetailFixture extends GalleryPageController {
+  _GalleryDetailFixture({required super.routeGid, super.routeScoped});
+
+  final requests = <Completer<GalleryProvider?>>[];
+
+  @override
+  Future<GalleryProvider?> fetchGalleryDetail({
+    required String url,
+    required bool refresh,
+  }) {
+    final response = Completer<GalleryProvider?>();
+    requests.add(response);
+    return response.future;
+  }
+}
+
 class _PagingFixtureSearch extends SearchPageController {
+  _PagingFixtureSearch() : super(repository: const SearchRepository(searchType: SearchType.favorite));
+
+  late Completer<GalleryImage?> imageResponse;
+  @override
+  Future<GalleryImage?> resolveGalleryImage(String url) => imageResponse.future;
+
   late GalleryList jumpResult;
   late GalleryList previousResult;
   final secondPage = Completer<GalleryList>();
@@ -459,6 +492,9 @@ void main() {
           },
         ),
       );
+    }
+    if (_toolbarPilot && _returnCase == 'split') {
+      Get.replace<GalleryCacheController>(_OfflineGalleryCache());
     }
     final items = _seedGalleries();
     if (_detailTitles) {
@@ -1301,6 +1337,85 @@ void main() {
       }
       debugPrint('I2 stale first-page success and error preserve the active continuation');
 
+      final field = find.descendant(
+        of: search,
+        matching: find.byType(CupertinoTextField),
+      );
+
+      Future<void> submitFromKeyboard(String text) async {
+        await tester.tap(field.hitTestable());
+        await tester.pump();
+        await tester.enterText(field, text);
+        await tester.pump(const Duration(milliseconds: 550));
+        expect(paging.searchTextController.text, text);
+        expect(paging.searchFocusNode.hasFocus, isTrue);
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pump();
+      }
+
+      for (final type in [SearchType.normal, SearchType.favorite]) {
+        paging.searchType = type;
+        final first = 'keyboard ${type.name} A';
+        final second = 'keyboard ${type.name} B';
+        final pending = paging.heldSubmissions[first] = Completer();
+        paging.jumpResult = GalleryList(gallerys: replacement);
+        await submitFromKeyboard(first);
+        expect(paging.submittedQueries.last, first);
+        final firstToken = paging.cancelToken!;
+        paging.clearText();
+        expect(firstToken.isCancelled, isFalse);
+        await submitFromKeyboard(second);
+        expect(firstToken.isCancelled, isTrue);
+        expect(paging.submittedQueries.last, second);
+        expect(paging.requests.last.searchType, type);
+        expect(paging.status.isSuccess, isTrue);
+        expect(paging.state, replacement);
+        pending.complete(GalleryList(gallerys: [earlier]));
+        await tester.pump();
+        expect(paging.state, replacement);
+        await paging.onRefresh();
+        expect(paging.submittedQueries.last, second);
+      }
+      debugPrint('I2 keyboard: second query replaces the first in both scopes');
+
+      const failedQuery = 'keyboard failed refresh';
+      final firstAttempt = paging.heldSubmissions[failedQuery] = Completer();
+      await submitFromKeyboard(failedQuery);
+      expect(paging.status.isLoading, isTrue);
+      final refreshAttempt = paging.heldSubmissions[failedQuery] = Completer();
+      final failedRefresh = paging.onRefresh();
+      expect(paging.submittedQueries.last, failedQuery);
+      refreshAttempt.completeError(const FormatException('controlled refresh failure'));
+      await failedRefresh;
+      expect(paging.status.isError, isTrue);
+      firstAttempt.complete(GalleryList(gallerys: [earlier]));
+      await tester.pump();
+      expect(paging.status.isError, isTrue);
+      paging.heldSubmissions.remove(failedQuery);
+      await submitFromKeyboard(failedQuery);
+      expect(paging.status.isSuccess, isTrue);
+      debugPrint('I2 failed refresh of the active search stops loading and can retry');
+
+      await tester.tap(field.hitTestable());
+      await tester.pump();
+      await tester.enterText(field, 'https://e-hentai.org/g/950003000/localfixture/');
+      await tester.pump(const Duration(milliseconds: 550));
+      await tester.tap(arrow.hitTestable());
+      await settleNavigation();
+      expect(RightPaneNavigator.pages.lastOrNull?.settings.arguments, items.first.gid);
+      await tester.tap(back.hitTestable());
+      await settleNavigation();
+
+      final requestCount = paging.submittedQueries.length;
+      await submitFromKeyboard('https://e-hentai.org/g/950003001/localfixture/');
+      await settleNavigation();
+      expect(RightPaneNavigator.pages.lastOrNull?.settings.arguments, items[1].gid);
+      expect(paging.submittedQueries, hasLength(requestCount));
+      await tester.tap(back.hitTestable());
+      await settleNavigation();
+      paging.searchFocusNode.unfocus();
+      debugPrint('I2 gallery link: arrow and keyboard both opened the detail');
+
       paging.jumpResult = GalleryList(
         gallerys: firstPage,
         prevGid: 'retry-head',
@@ -1512,6 +1627,203 @@ void main() {
       expect(paging.qryTags, isEmpty);
       expect(paging.suggestionRequests, ['alpha', 'bravo', 'alpha']);
       debugPrint('I2 suggestions follow the input version and clear when a gallery link is entered');
+
+      const imageLink = 'https://e-hentai.org/s/localfixture/950003000-2';
+      final source = ModalRoute.of(tester.element(search))!;
+      final oldLink = paging.imageResponse = Completer<GalleryImage?>();
+      paging.searchTextController.text = imageLink;
+      final pendingLink = paging.jumpToGallery(sourceRoute: source);
+      paging.searchTextController.text = queryB;
+      await paging.onEditingComplete(sourceRoute: source);
+      oldLink.complete(GalleryImage(gid: items.first.gid, token: items.first.token, ser: 2));
+      await pendingLink;
+      await tester.pump();
+      expect(gallery.hitTestable(), findsNothing);
+      expect(paging.searchText, queryB);
+
+      final failedLink = paging.imageResponse = Completer<GalleryImage?>();
+      paging.searchTextController.text = imageLink;
+      final pendingFailure = paging.onEditingComplete(sourceRoute: source);
+      failedLink.completeError(const FormatException('controlled link failure'));
+      await pendingFailure;
+      await tester.pump();
+      expect(find.text(L10n.current.list_load_more_fail), findsOneWidget);
+      expect(paging.searchTextController.text, imageLink);
+      debugPrint('Review: superseded /s/ response ignored and current failure shown');
+
+      final linkedGallery = items.first;
+      final linkedGid = linkedGallery.gid!;
+      final jumpPrompt = find.text('${L10n.current.jump_to_page} 2?');
+      final readyGallery = linkedGallery.copyWith(
+        filecount: '2'.oN,
+        showKey: 'fixture'.oN,
+        galleryImages: [
+          for (final page in [1, 2])
+            linkedGallery.galleryImages!.first.copyWith(ser: page, largeThumb: true.oN),
+        ].oN,
+      );
+      final galleryCache = Get.find<GalleryCacheController>();
+      if (isSplit) {
+        final imageDirectory = await Directory.systemTemp.createTemp('review-reader-');
+        addTearDown(() => imageDirectory.delete(recursive: true));
+        final imageFile = File('${imageDirectory.path}/page.png');
+        final png = base64Decode(qrPngBase64);
+        await imageFile.writeAsBytes(png);
+        await imageCacheManager().putFile(_coverUrl, png, fileExtension: 'png');
+        final offlineGallery = readyGallery.copyWith(galleryImages: [
+          for (final image in readyGallery.galleryImages!)
+            image.copyWith(
+              filePath: imageFile.path.oN,
+              imageWidth: 264.0.oN,
+              imageHeight: 264.0.oN,
+              completeCache: true.oN,
+            ),
+        ].oN);
+        galleryCache.pageStateList.removeWhere((state) => state.gid == linkedGid);
+        galleryCache.setGalleryProviderCache(linkedGid, null);
+        unawaited(NavigatorUtil.goGalleryPage(
+          galleryProvider: linkedGallery.copyWith(filecount: '0'.oN),
+        ));
+        final detail = _GalleryDetailFixture(routeGid: linkedGid);
+        GetInstance().markAsDirty<GalleryPageController>(tag: linkedGid);
+        Get.lazyPut<GalleryPageController>(() => detail, tag: linkedGid);
+        await settleNavigation();
+        expect(detail.gState.enableRead, isFalse);
+        final rightRoute = RightPaneNavigator.pages.last;
+
+        paging.imageResponse = Completer<GalleryImage?>()..complete(
+          GalleryImage(gid: linkedGid, token: linkedGallery.token, ser: 2),
+        );
+        await paging.onEditingComplete(sourceRoute: source);
+        await settleNavigation();
+        expect(jumpPrompt, findsNothing);
+        expect(find.byType(ViewPage), findsNothing);
+        expect(RightPaneNavigator.pages.last, same(rightRoute));
+
+        detail.requests.single.completeError(const FormatException('fixture detail failure'));
+        await settleNavigation();
+        expect(detail.status.isError, isTrue);
+        expect(jumpPrompt, findsNothing);
+
+        final retry = detail.handOnRefresh();
+        detail.requests.last.complete(offlineGallery);
+        await retry;
+        await settleNavigation();
+        expect(jumpPrompt, findsOneWidget);
+        // The extended-image page-spacing layout asserts in Flutter debug mode.
+        final initialPageInterval = settings.showPageInterval.value;
+        settings.showPageInterval.value = false;
+        addTearDown(() => settings.showPageInterval.value = initialPageInterval);
+        await tester.tap(find.widgetWithText(CupertinoDialogAction, L10n.current.ok));
+        await settleNavigation();
+        expect(find.byType(ViewPage).hitTestable(), findsOneWidget);
+        final reader = Get.find<ViewExtController>().vState;
+        expect(reader.galleryPageController, same(detail));
+        expect(reader.fileCount, 2);
+        expect(reader.currentItemIndex, 1);
+        Navigator.of(tester.element(find.byType(ViewPage))).pop();
+        await settleNavigation();
+        expect(RightPaneNavigator.pages.last, same(rightRoute));
+        expect(jumpPrompt, findsNothing);
+        debugPrint('Review P2: split view waits through a detail load failure and opens the reader at page 2');
+      } else {
+        galleryCache.getGalleryPageState(linkedGid)!.galleryProvider = readyGallery;
+        final parentTag = searchPageCtrlTag;
+        unawaited(NavigatorUtil.goGalleryPage(galleryProvider: linkedGallery));
+        await settleNavigation();
+        final rightController = Get.find<GalleryPageController>(tag: items.first.gid);
+        final rightScroll = rightController.scrollController;
+        unawaited(NavigatorUtil.goSearchPageWithParam(simpleSearch: ''));
+        await settleNavigation();
+        final rootNavigator = Get.key.currentState!;
+        final rootField = find.byType(CupertinoTextField).hitTestable();
+        expect(rootField, findsOneWidget);
+        await tester.enterText(rootField, linkDraft);
+        await tester.pump();
+        final rootSearchRoute = ModalRoute.of(tester.element(rootField))!;
+        unawaited(NavigatorUtil.goGalleryPage(
+          url: imageLink,
+          sourceRoute: rootSearchRoute,
+          resolveImagePage: (_) async => GalleryImage(
+            gid: items.first.gid,
+            token: items.first.token,
+            ser: 2,
+          ),
+        ));
+        await settleNavigation();
+        expect(jumpPrompt, findsOneWidget);
+        rootNavigator.pop();
+        await settleNavigation();
+        expect(
+          ModalRoute.of(tester.element(gallery.hitTestable()))?.navigator,
+          same(rootNavigator),
+        );
+        final rootController = Get.find<GalleryPageController>(tag: pageCtrlTag);
+        expect(rootController, isNot(same(rightController)));
+        expect(rootController.gState, isNot(same(rightController.gState)));
+        expect(Get.find<ControllerTagService>().currGid, items.first.gid);
+        expect(rightController.scrollController, same(rightScroll));
+        rootNavigator.pop();
+        await settleNavigation();
+
+        expect(rightController.scrollController, same(rightScroll));
+        unawaited(NavigatorUtil.goGalleryPage(
+          galleryProvider: linkedGallery,
+          sourceRoute: rootSearchRoute,
+        ));
+        final refreshTag = pageCtrlTag;
+        expect(refreshTag, isNot(linkedGid));
+        final refreshDetail = _GalleryDetailFixture(routeGid: refreshTag, routeScoped: true);
+        Get.lazyPut<GalleryPageController>(() => refreshDetail, tag: refreshTag);
+        await settleNavigation();
+        final rootFavorite = Get.find<GalleryFavController>(tag: refreshTag);
+        final rightFavorite = Get.find<GalleryFavController>(tag: linkedGid);
+        final rightCategory = rightFavorite.favcat;
+        final rightTitle = rightFavorite.favTitle;
+        final refresh = refreshDetail.handOnRefresh();
+        refreshDetail.requests.single.complete(
+          readyGallery.copyWith(favcat: '3'.oN, favTitle: 'Fetched favorite'.oN),
+        );
+        await refresh;
+        await settleNavigation();
+        expect(rootFavorite.favcat, '3');
+        expect(rootFavorite.favTitle, 'Fetched favorite');
+        expect(rightFavorite.favcat, rightCategory);
+        expect(rightFavorite.favTitle, rightTitle);
+        expect(rightController.gState.galleryProvider?.favcat ?? '', rightCategory);
+        rootNavigator.pop();
+        await settleNavigation();
+        debugPrint('Review P2: root detail refresh updates its own favorite while the right pane retains its favorite');
+
+        final retiringSearch = Get.find<SearchPageController>(tag: searchPageCtrlTag);
+        rootNavigator.pop();
+        // Reopen before the previous route's reverse transition disposes it.
+        unawaited(NavigatorUtil.goSearchPageWithParam(simpleSearch: 'reopen fixture'));
+        await tester.pump();
+        final reopenedTag = searchPageCtrlTag;
+        final reopenedSearch = Get.find<SearchPageController>(tag: reopenedTag);
+        expect(reopenedSearch, isNot(same(retiringSearch)));
+        expect(reopenedSearch.repository.searchText, 'reopen fixture');
+        await tester.pump();
+        // Keep this navigation regression independent of the live search API.
+        reopenedSearch.searchTextController.clear();
+        await settleNavigation();
+        expect(retiringSearch.isClosed, isTrue);
+        expect(reopenedSearch.isClosed, isFalse);
+        expect(
+          ModalRoute.of(tester.element(find.byType(GallerySearchPage).hitTestable()))
+              ?.navigator,
+          same(rootNavigator),
+        );
+        rootNavigator.pop();
+        await settleNavigation();
+        expect(rightController.scrollController, same(rightScroll));
+        Get.nestedKey(RightPaneNavigator.navigatorId)!.currentState!.pop();
+        await settleNavigation();
+        expect(Get.find<SearchPageController>(tag: parentTag), same(paging));
+        expect(paging.isClosed, isFalse);
+        debugPrint('Review: root gallery state stays separate and rapid search reopen keeps its parameters');
+      }
       return;
     }
     if (_blockedPagination) {

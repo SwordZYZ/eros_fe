@@ -465,12 +465,14 @@ class _LoadAfterFilteringState extends State<_LoadAfterFiltering> {
 }
 
 class SearchRepository {
-  SearchRepository({
+  const SearchRepository({
+    this.routeTag,
     this.searchText,
     this.searchType = SearchType.normal,
     this.advanceSearch,
   });
 
+  final String? routeTag;
   final String? searchText;
   final SearchType searchType;
   final AdvanceSearch? advanceSearch;

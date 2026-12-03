@@ -1,6 +1,5 @@
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/pages/gallery/gallery_repository.dart';
-import 'package:eros_fe/utils/logger.dart';
 import 'package:get/get.dart';
 
 import 'controller/archiver_controller.dart';
@@ -15,40 +14,25 @@ void initPageController({String? tag}) {
   final galleryTag = tag ?? pageCtrlTag;
   Get.lazyPut(() => CommentController(galleryTag: galleryTag), tag: galleryTag);
 
-  Get.lazyPut(() => RateController(), tag: tag ?? pageCtrlTag);
+  Get.lazyPut(() => RateController(galleryTag: galleryTag), tag: galleryTag);
 
-  Get.lazyPut(() => TorrentController(), tag: tag ?? pageCtrlTag);
+  Get.lazyPut(() => TorrentController(galleryTag: galleryTag), tag: galleryTag);
 
-  Get.lazyPut(() => ArchiverController(), tag: tag ?? pageCtrlTag);
+  Get.lazyPut(() => ArchiverController(galleryTag: galleryTag), tag: galleryTag);
 
-  Get.lazyPut(() => GalleryFavController(), tag: tag ?? pageCtrlTag);
+  Get.lazyPut(() => GalleryFavController(galleryTag: galleryTag), tag: galleryTag);
 
-  Get.lazyPut(() => TagInfoController(), tag: tag ?? pageCtrlTag);
+  Get.lazyPut(() => TagInfoController(galleryTag: galleryTag), tag: galleryTag);
 }
 
 void deletePageController({String? tag}) {
-  return;
-  logger.t('deletePageController ${tag ?? pageCtrlTag}');
-
-  // GalleryPageController
-  if (Get.isRegistered<GalleryPageController>(tag: tag ?? pageCtrlTag))
-    Get.delete<GalleryPageController>(tag: tag ?? pageCtrlTag);
-
-  if (Get.isRegistered<RateController>(tag: tag ?? pageCtrlTag))
-    Get.delete<RateController>(tag: tag ?? pageCtrlTag);
-  if (Get.isRegistered<TorrentController>(tag: tag ?? pageCtrlTag))
-    Get.delete<TorrentController>(tag: tag ?? pageCtrlTag);
-  if (Get.isRegistered<ArchiverController>(tag: tag ?? pageCtrlTag))
-    Get.delete<ArchiverController>(tag: tag ?? pageCtrlTag);
-  if (Get.isRegistered<CommentController>(tag: tag ?? pageCtrlTag))
-    Get.delete<CommentController>(tag: tag ?? pageCtrlTag);
-
-  if (Get.isRegistered<TagInfoController>(tag: tag ?? pageCtrlTag))
-    Get.delete<TagInfoController>(tag: tag ?? pageCtrlTag);
-
-  if (Get.isRegistered<GalleryRepository>()) {
-    Get.delete<GalleryRepository>();
-  }
-
-  // Get.find<DepthService>().popPageCtrl();
+  if (tag == null) return;
+  Get.delete<CommentController>(tag: tag);
+  Get.delete<RateController>(tag: tag);
+  Get.delete<TorrentController>(tag: tag);
+  Get.delete<ArchiverController>(tag: tag);
+  Get.delete<GalleryFavController>(tag: tag);
+  Get.delete<TagInfoController>(tag: tag);
+  Get.delete<GalleryPageController>(tag: tag);
+  Get.delete<GalleryRepository>(tag: tag);
 }
