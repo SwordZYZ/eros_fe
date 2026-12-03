@@ -171,7 +171,7 @@ class GalleryPageController extends GetxController
       if (gState.galleryProvider != null &&
           (gState.galleryProvider?.filecount == null ||
               (gState.galleryProvider?.filecount?.isEmpty ?? true))) {
-        gState.galleryProvider = await Api.getMoreGalleryInfoOne(
+        gState.galleryProvider = await fetchGalleryMetadata(
             gState.galleryProvider!,
             refresh: refresh);
 
@@ -291,6 +291,12 @@ class GalleryPageController extends GetxController
       throw EhError(error: 'Parsing data error');
     }
   }
+
+  @protected
+  Future<GalleryProvider> fetchGalleryMetadata(
+    GalleryProvider gallery, {
+    required bool refresh,
+  }) => Api.getMoreGalleryInfoOne(gallery, refresh: refresh);
 
   @protected
   Future<GalleryProvider?> fetchGalleryDetail({

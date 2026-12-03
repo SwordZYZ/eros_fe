@@ -14,5 +14,10 @@ class GalleryRepository {
   final int? jumpSer;
 }
 
-/// Identifies a right-pane detail opened from a link to a specific page.
-typedef GalleryPageLinkRoute = ({String gid, String tag});
+/// The route and pending page request for a right-pane page link.
+typedef GalleryPageLinkRoute = ({
+  String gid,
+  String tag,
+  int page,
+  bool Function()? canOpen,
+});

@@ -49,7 +49,8 @@ class _GalleryPageState extends State<GalleryPage> {
     super.didChangeDependencies();
     if (!_initialized) {
       _initialized = true;
-      final argument = ModalRoute.of(context)?.settings.arguments;
+      final route = ModalRoute.of(context);
+      final argument = route?.settings.arguments;
       _routeScoped = widget.gid == null &&
           (argument is String || argument is GalleryPageLinkRoute);
       _tag = switch (argument) {
@@ -64,6 +65,16 @@ class _GalleryPageState extends State<GalleryPage> {
       );
       _controller = Get.find(tag: _tag);
       initPageController(tag: _tag);
+      if (route != null && argument is GalleryPageLinkRoute) {
+        final pane = route.navigator?.context;
+        final parentRoute = pane == null ? null : ModalRoute.of(pane);
+        _controller.requestReadPage(
+          argument.page,
+          canOpen: () => route.isCurrent &&
+              (parentRoute?.isCurrent ?? true) &&
+              (argument.canOpen?.call() ?? true),
+        );
+      }
     }
     _controller.scrollController = PrimaryScrollController.of(context);
   }

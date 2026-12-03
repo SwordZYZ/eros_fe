@@ -169,9 +169,21 @@ class _OfflineGalleryCache extends GalleryCacheController {
 }
 
 class _GalleryDetailFixture extends GalleryPageController {
-  _GalleryDetailFixture({required super.routeGid, super.routeScoped});
+  _GalleryDetailFixture({
+    required super.routeGid,
+    super.routeScoped,
+    this.metadata,
+  });
 
+  final GalleryProvider? metadata;
   final requests = <Completer<GalleryProvider?>>[];
+
+  @override
+  Future<GalleryProvider> fetchGalleryMetadata(
+    GalleryProvider gallery, {
+    required bool refresh,
+  }) async =>
+      metadata ?? await super.fetchGalleryMetadata(gallery, refresh: refresh);
 
   @override
   Future<GalleryProvider?> fetchGalleryDetail({
@@ -383,8 +395,8 @@ List<GalleryProvider> _seedGalleries() {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
-      LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized()
+    ..framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   const testName = _toolbarPilot
       ? 'history and comments share the window-aware toolbar'
@@ -1731,6 +1743,58 @@ void main() {
         await settleNavigation();
         expect(RightPaneNavigator.pages, isEmpty);
         expect(Get.isRegistered<GalleryRepository>(tag: linkedGid), isTrue);
+
+        galleryCache.pageStateList.removeWhere((state) => state.gid == linkedGid);
+        galleryCache.setGalleryProviderCache(linkedGid, null);
+        final imageResponse = paging.imageResponse = Completer<GalleryImage?>();
+        await submitFromKeyboard(imageLink);
+        expect(RightPaneNavigator.pages, isEmpty);
+
+        // Install the offline controller after the real route is pushed and
+        // before its view constructs the controller for the new tag.
+        final framePolicy = binding.framePolicy;
+        late final PageRoute<dynamic> loadingRoute;
+        late final _GalleryDetailFixture loadingDetail;
+        try {
+          binding.framePolicy =
+              LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
+          imageResponse.complete(
+            GalleryImage(gid: linkedGid, token: linkedGallery.token, ser: 2),
+          );
+          await Future<void>.delayed(Duration.zero);
+          loadingRoute = RightPaneNavigator.pages.single;
+          final link = loadingRoute.settings.arguments as GalleryPageLinkRoute;
+          loadingDetail = _GalleryDetailFixture(
+            routeGid: link.tag,
+            routeScoped: true,
+            metadata: offlineGallery,
+          );
+          Get.lazyPut<GalleryPageController>(() => loadingDetail, tag: link.tag);
+        } finally {
+          binding.framePolicy = framePolicy;
+        }
+        await settleNavigation();
+        expect(loadingDetail.requests, hasLength(1));
+        expect(loadingDetail.gState.enableRead, isFalse);
+        expect(jumpPrompt, findsNothing);
+
+        await submitFromKeyboard(queryB);
+        expect(paging.searchText, queryB);
+        expect(RightPaneNavigator.pages.single, same(loadingRoute));
+        loadingDetail.requests.single.complete(offlineGallery);
+        await settleNavigation();
+        expect(loadingDetail.gState.enableRead, isTrue);
+        expect(
+          jumpPrompt,
+          findsNothing,
+          reason: 'the new search superseded the link',
+        );
+        expect(find.byType(ViewPage), findsNothing);
+        debugPrint('Review P2: a newer search suppresses a pending jump in a freshly opened right pane');
+        loadingRoute.navigator!.pop();
+        await settleNavigation();
+        expect(RightPaneNavigator.pages, isEmpty);
+
         galleryCache.addGalleryPageState(
           GalleryPageState()
             ..galleryRepository = GalleryRepository(item: offlineGallery)

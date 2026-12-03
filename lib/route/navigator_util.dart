@@ -188,8 +188,12 @@ class NavigatorUtil {
           }
           return;
         }
-        if (repository.jumpSer != null) {
-          await _openIPadGallery(gid, withinGallery: withinGallery, pageLink: repository);
+        if (repository.jumpSer case final page?) {
+          await _openIPadGallery(
+            gid,
+            withinGallery: withinGallery,
+            pageLink: (url: repository.url, page: page, canOpen: canOpen),
+          );
         } else {
           Get.lazyReplace(() => repository, tag: gid, fenix: true);
           await _openIPadGallery(gid, withinGallery: withinGallery);
@@ -355,16 +359,20 @@ class NavigatorUtil {
   static Future<void> _openIPadGallery(
     String gid, {
     bool withinGallery = false,
-    GalleryRepository? pageLink,
+    ({String? url, int page, bool Function()? canOpen})? pageLink,
   }) async {
     if (_rightGalleryId(RightPaneNavigator.pages.lastOrNull) == gid) return;
 
     // A previously opened detail can leave a GetX factory under its gallery ID.
     // Give the new page link its own registration so its target page survives.
-    final tag = pageLink == null ? gid : 'right-gallery-$gid-${++_nextRightGalleryTag}';
-    final Object arguments = pageLink == null ? gid : (gid: gid, tag: tag);
+    final tag = pageLink == null
+        ? gid
+        : 'right-gallery-$gid-${++_nextRightGalleryTag}';
+    final Object arguments = pageLink == null
+        ? gid
+        : (gid: gid, tag: tag, page: pageLink.page, canOpen: pageLink.canOpen);
     if (pageLink != null) {
-      Get.put(pageLink, tag: tag);
+      Get.put(GalleryRepository(url: pageLink.url), tag: tag);
     }
     final tags = Get.find<ControllerTagService>();
     final entry = tags.pushPageCtrl(gid: gid, tag: tag);
