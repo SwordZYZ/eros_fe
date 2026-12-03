@@ -1,6 +1,7 @@
 import 'package:eros_fe/common/controller/cache_controller.dart';
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/index.dart';
+import 'package:eros_fe/pages/gallery/gallery_repository.dart';
 import 'package:eros_fe/pages/gallery/controller/taginfo_controller.dart';
 import 'package:eros_fe/pages/gallery/view/add_tags_page.dart';
 import 'package:eros_fe/pages/gallery/view/all_thumbnails_page.dart';
@@ -437,7 +438,11 @@ class AppPages {
           case EHRoutes.galleryPage:
             return GetPageRoute(
               settings: settings,
-              page: () => GalleryPage(gid: settings.arguments as String?),
+              page: () => GalleryPage(
+                gid: settings.arguments is GalleryPageLinkRoute
+                    ? null
+                    : settings.arguments as String?,
+              ),
               transition: Transition.fadeIn,
               customTransition: rightPaneTransition,
               showCupertinoParallax: false,

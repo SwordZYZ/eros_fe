@@ -13,3 +13,6 @@ class GalleryRepository {
   final String? url;
   final int? jumpSer;
 }
+
+/// Identifies a right-pane detail opened from a link to a specific page.
+typedef GalleryPageLinkRoute = ({String gid, String tag});

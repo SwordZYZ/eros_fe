@@ -433,6 +433,8 @@ class SearchPageController extends DefaultTabViewController {
     final url = _draftGalleryUrl;
     if (url == null || isClosed) return;
 
+    // The keyboard hiding can rebuild the search field before the reader opens.
+    autofocus = false;
     _invalidateInputActions();
     final version = _inputVersion;
     final navigator = sourceRoute?.navigator;

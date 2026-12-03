@@ -4,6 +4,7 @@ import 'package:eros_fe/route/back_destination_title.dart';
 import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/network/api.dart';
+import 'package:eros_fe/pages/gallery/gallery_repository.dart';
 import 'package:eros_fe/pages/gallery/comm.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_page_controller.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_page_state.dart';
@@ -49,8 +50,13 @@ class _GalleryPageState extends State<GalleryPage> {
     if (!_initialized) {
       _initialized = true;
       final argument = ModalRoute.of(context)?.settings.arguments;
-      _routeScoped = widget.gid == null && argument is String;
-      _tag = widget.gid ?? (_routeScoped ? argument as String : pageCtrlTag);
+      _routeScoped = widget.gid == null &&
+          (argument is String || argument is GalleryPageLinkRoute);
+      _tag = switch (argument) {
+        GalleryPageLinkRoute link => link.tag,
+        String tag when _routeScoped => tag,
+        _ => widget.gid ?? pageCtrlTag,
+      };
       Get.lazyPut<GalleryPageController>(
         () => GalleryPageController(routeGid: _tag, routeScoped: _routeScoped),
         tag: _tag,

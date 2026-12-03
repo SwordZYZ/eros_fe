@@ -1726,6 +1726,44 @@ void main() {
         expect(RightPaneNavigator.pages.last, same(rightRoute));
         expect(jumpPrompt, findsNothing);
         debugPrint('Review P2: split view waits through a detail load failure and opens the reader at page 2');
+
+        rightRoute.navigator!.pop();
+        await settleNavigation();
+        expect(RightPaneNavigator.pages, isEmpty);
+        expect(Get.isRegistered<GalleryRepository>(tag: linkedGid), isTrue);
+        galleryCache.addGalleryPageState(
+          GalleryPageState()
+            ..galleryRepository = GalleryRepository(item: offlineGallery)
+            ..galleryProvider = offlineGallery
+            ..firstPageImage = offlineGallery.galleryImages!
+            ..images.assignAll(offlineGallery.galleryImages!)
+            ..enableRead = true,
+        );
+
+        // Model the search page's initial autofocus with its keyboard open.
+        paging.autofocus = true;
+        await submitFromKeyboard(imageLink);
+        await settleNavigation();
+        expect(jumpPrompt, findsOneWidget);
+        expect(paging.autofocus, isFalse);
+        expect(paging.searchFocusNode.hasFocus, isFalse);
+        expect(tester.view.viewInsets.bottom, 0);
+
+        await tester.tap(find.widgetWithText(CupertinoDialogAction, L10n.current.ok));
+        await settleNavigation();
+        final reopenedReader = Get.find<ViewExtController>().vState;
+        expect(reopenedReader.currentItemIndex, 1);
+        expect(paging.searchFocusNode.hasFocus, isFalse);
+        expect(tester.view.viewInsets.bottom, 0);
+        Navigator.of(tester.element(find.byType(ViewPage))).pop();
+        await settleNavigation();
+        expect(paging.searchFocusNode.hasFocus, isFalse);
+        expect(tester.view.viewInsets.bottom, 0);
+        await tester.tap(field.hitTestable());
+        await tester.pump();
+        expect(paging.searchFocusNode.hasFocus, isTrue);
+        debugPrint('Review: closed right pane reopens at page 2 and the keyboard stays dismissed');
+
       } else {
         galleryCache.getGalleryPageState(linkedGid)!.galleryProvider = readyGallery;
         final parentTag = searchPageCtrlTag;

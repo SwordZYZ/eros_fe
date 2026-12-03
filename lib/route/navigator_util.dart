@@ -172,14 +172,14 @@ class NavigatorUtil {
           !forceReplace &&
           !(replace && topMainRoute == EHRoutes.root)) {
         final top = RightPaneNavigator.pages.lastOrNull;
-        if (top != null &&
-            top.settings.name == EHRoutes.galleryPage &&
-            top.settings.arguments == gid) {
+        if (top != null && _rightGalleryId(top) == gid) {
+          final argument = top.settings.arguments;
+          final tag = argument is GalleryPageLinkRoute ? argument.tag : gid;
           final page = repository.jumpSer;
-          if (page != null && Get.isRegistered<GalleryPageController>(tag: gid)) {
+          if (page != null && Get.isRegistered<GalleryPageController>(tag: tag)) {
             final pane = top.navigator?.context;
             final parentRoute = pane == null ? null : ModalRoute.of(pane);
-            Get.find<GalleryPageController>(tag: gid).requestReadPage(
+            Get.find<GalleryPageController>(tag: tag).requestReadPage(
               page,
               canOpen: () => top.isCurrent &&
                   (parentRoute?.isCurrent ?? true) &&
@@ -188,8 +188,12 @@ class NavigatorUtil {
           }
           return;
         }
-        Get.lazyReplace(() => repository, tag: gid, fenix: true);
-        await _openIPadGallery(gid, withinGallery: withinGallery);
+        if (repository.jumpSer != null) {
+          await _openIPadGallery(gid, withinGallery: withinGallery, pageLink: repository);
+        } else {
+          Get.lazyReplace(() => repository, tag: gid, fenix: true);
+          await _openIPadGallery(gid, withinGallery: withinGallery);
+        }
         return;
       }
 
@@ -340,32 +344,50 @@ class NavigatorUtil {
     }
   }
 
+  static String? _rightGalleryId(Route<dynamic>? route) {
+    if (route?.settings.name != EHRoutes.galleryPage) return null;
+    final argument = route?.settings.arguments;
+    return argument is GalleryPageLinkRoute ? argument.gid : argument as String?;
+  }
+
+  static int _nextRightGalleryTag = 0;
+
   static Future<void> _openIPadGallery(
     String gid, {
     bool withinGallery = false,
+    GalleryRepository? pageLink,
   }) async {
-    final top = RightPaneNavigator.pages.lastOrNull;
-    if (top?.settings.name == EHRoutes.galleryPage &&
-        top?.settings.arguments == gid) {
-      return;
-    }
+    if (_rightGalleryId(RightPaneNavigator.pages.lastOrNull) == gid) return;
 
+    // A previously opened detail can leave a GetX factory under its gallery ID.
+    // Give the new page link its own registration so its target page survives.
+    final tag = pageLink == null ? gid : 'right-gallery-$gid-${++_nextRightGalleryTag}';
+    final Object arguments = pageLink == null ? gid : (gid: gid, tag: tag);
+    if (pageLink != null) {
+      Get.put(pageLink, tag: tag);
+    }
     final tags = Get.find<ControllerTagService>();
-    final entry = tags.pushPageCtrl(gid: gid);
+    final entry = tags.pushPageCtrl(gid: gid, tag: tag);
     try {
-      if (withinGallery && RightPaneNavigator.pages.isNotEmpty) {
-        await Get.toNamed(
-          EHRoutes.galleryPage,
-          id: RightPaneNavigator.navigatorId,
-          arguments: gid,
-          preventDuplicates: false,
-        );
-      } else {
-        await RightPaneNavigator.open(EHRoutes.galleryPage, arguments: gid);
+      final pop = withinGallery && RightPaneNavigator.pages.isNotEmpty
+          ? Get.toNamed(
+              EHRoutes.galleryPage,
+              id: RightPaneNavigator.navigatorId,
+              arguments: arguments,
+              preventDuplicates: false,
+            )
+          : RightPaneNavigator.open(EHRoutes.galleryPage, arguments: arguments);
+      final route = RightPaneNavigator.pages.lastOrNull;
+      await pop;
+      if (pageLink != null && route?.settings.arguments == arguments) {
+        await route?.completed;
       }
     } finally {
       // Cross-flow replacement may remove an older route out of order.
       tags.popPageCtrl(entry: entry);
+      if (pageLink != null) {
+        deletePageController(tag: tag);
+      }
     }
   }
 
