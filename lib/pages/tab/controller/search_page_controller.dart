@@ -131,6 +131,9 @@ class SearchPageController extends DefaultTabViewController {
   /// 自动获取焦点
   bool autofocus = false;
 
+  final _quickSearchOpen = false.obs;
+  bool get isQuickSearchOpen => _quickSearchOpen.value;
+
   final QuickSearchController quickSearchController = Get.find();
   final LocaleService localeService = Get.find();
 
@@ -357,11 +360,22 @@ class SearchPageController extends DefaultTabViewController {
 
   /// 打开快速搜索列表
   Future<void> quickSearchList(BuildContext context) async {
-    final text = await Navigator.of(context).pushNamed<Object?>(
-      EHRoutes.quickSearch,
-    );
+    if (isQuickSearchOpen) return;
 
-    if (!context.mounted || text is! String) {
+    final searchRoute = ModalRoute.of(context);
+    autofocus = false;
+    searchFocusNode.unfocus();
+    _quickSearchOpen.value = true;
+    final Object? text;
+    try {
+      text = await Navigator.of(context).pushNamed<Object?>(EHRoutes.quickSearch);
+    } finally {
+      if (!isClosed) {
+        _quickSearchOpen.value = false;
+      }
+    }
+
+    if (isClosed || !context.mounted || text is! String) {
       return;
     }
     searchTextController.value = TextEditingValue(
@@ -374,7 +388,14 @@ class SearchPageController extends DefaultTabViewController {
       ),
     );
 
-    FocusScope.of(context).requestFocus(searchFocusNode);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted &&
+          !isClosed &&
+          !isQuickSearchOpen &&
+          (searchRoute?.isCurrent ?? true)) {
+        searchFocusNode.requestFocus();
+      }
+    });
   }
 
   /// tag搜索结果上屏

@@ -22,6 +22,7 @@ class EHRoutes {
   static const String license = '/setting/about/license';
 
   static const String quickSearch = '/quickSearch';
+  static const String quickSearchManage = '/setting/quickSearchManage';
   static const String customHosts = '/customHosts';
   static const String proxySetting = '/proxySetting';
   static const String logfile = '/logfile';

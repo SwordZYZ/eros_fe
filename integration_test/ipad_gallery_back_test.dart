@@ -36,6 +36,7 @@ import 'package:eros_fe/pages/image_view/controller/view_controller.dart';
 import 'package:eros_fe/pages/image_view/view/view_page.dart';
 import 'package:eros_fe/pages/controller/favorite_sel_controller.dart';
 import 'package:eros_fe/pages/item/gallery_item.dart';
+import 'package:eros_fe/pages/setting/search_setting_page.dart';
 import 'package:eros_fe/pages/tab/controller/download_view_controller.dart';
 import 'package:eros_fe/pages/tab/controller/enum.dart' show PageState;
 import 'package:eros_fe/pages/tab/controller/favorite/favorite_sublist_controller.dart';
@@ -724,6 +725,74 @@ void main() {
       await setInset(48);
       expect(WindowControlInsets.of(visibleCards().first).left, 48);
 
+      const term = 'Saved query for pre-I4 regression';
+      final savedSearches = Get.find<QuickSearchController>().searchTextList;
+      final originalSearches = savedSearches.toList();
+      savedSearches.assignAll([term]);
+      addTearDown(() => savedSearches.assignAll(originalSearches));
+      final settingsNavigatorId = isSplit ? RightPaneNavigator.navigatorId : null;
+      unawaited(Get.toNamed<void>(EHRoutes.searchSetting, id: settingsNavigatorId));
+      await settleNavigation();
+      final searchSettings = find.byType(SearchSettingPage);
+      await tester.tap(find.descendant(
+        of: searchSettings,
+        matching: find.text(L10n.current.quick_search),
+      ).hitTestable());
+      await settleNavigation();
+      final quickSearch = find.byType(QuickSearchListPage);
+      final savedTerm = find.byKey(const ValueKey(term));
+      final managementRoute = ModalRoute.of(tester.element(quickSearch))!;
+      await tester.tap(savedTerm.hitTestable());
+      await settleNavigation();
+      expect(ModalRoute.of(tester.element(quickSearch)), same(managementRoute));
+      expect(managementRoute.isCurrent, isTrue);
+      expect(savedSearches, [term]);
+      managementRoute.navigator!.pop();
+      await settleNavigation();
+      expect(searchSettings.hitTestable(), findsOneWidget);
+      Navigator.of(tester.element(searchSettings)).pop();
+      await settleNavigation();
+      debugPrint('Pre-I4: tapping a saved query in Settings keeps management open');
+
+      unawaited(NavigatorUtil.goSearchPage());
+      await settleNavigation();
+      final pickerSearch = find.byType(GallerySearchPage);
+      final pickerRoute = ModalRoute.of(tester.element(pickerSearch))!;
+      final pickerController = Get.find<SearchPageController>(tag: searchPageCtrlTag);
+      final pickerButton = find.descendant(
+        of: pickerSearch,
+        matching: find.byIcon(FontAwesomeIcons.listUl.data),
+      ).hitTestable();
+      expect(pickerController.autofocus, isTrue);
+      await tester.tap(pickerButton);
+      await settleNavigation();
+      expect(quickSearch.hitTestable(), findsOneWidget);
+      expect(pickerController.autofocus, isFalse);
+      expect(pickerController.searchFocusNode.hasFocus, isFalse);
+      expect(tester.view.viewInsets.bottom, 0);
+      expect(pickerController.searchFocusNode.canRequestFocus, isFalse);
+      Navigator.of(tester.element(quickSearch)).pop();
+      await settleNavigation();
+      expect(pickerRoute.isCurrent, isTrue);
+      expect(pickerController.searchTextController.text, isEmpty);
+      expect(pickerController.searchFocusNode.hasFocus, isFalse);
+      expect(pickerController.searchFocusNode.canRequestFocus, isTrue);
+      expect(tester.view.viewInsets.bottom, 0);
+
+      await tester.tap(pickerButton);
+      await settleNavigation();
+      expect(pickerController.searchFocusNode.hasFocus, isFalse);
+      expect(tester.view.viewInsets.bottom, 0);
+      await tester.tap(savedTerm.hitTestable());
+      await settleNavigation();
+      expect(quickSearch, findsNothing);
+      expect(pickerRoute.isCurrent, isTrue);
+      expect(pickerController.searchTextController.text, '$term ');
+      expect(pickerController.searchFocusNode.hasFocus, isTrue);
+      pickerRoute.navigator!.pop();
+      await settleNavigation();
+      debugPrint('Pre-I4: picker keeps the keyboard hidden until a query is selected');
+
       Finder toolbarOn(Finder page) =>
           find.descendant(of: page, matching: find.byType(WindowAwareToolbar));
       Finder titleOn(Finder bar, String label) =>
@@ -842,6 +911,44 @@ void main() {
       await checkGalleryShare();
       debugPrint('I2 gallery thumbnail center and anchored share passed');
       if (isSplit) {
+        final openedDetail = tester.element(gallery);
+        final headerTitle = find.byType(GalleryTitle);
+        final headerCover = find.byType(CoverImage);
+        final subtitle = find.descendant(
+          of: gallery,
+          matching: find.textContaining('Local gallery'),
+        ).hitTestable();
+        final originalViewport = tester.view.physicalSize;
+        try {
+          for (final showSubtitle in [true, false]) {
+            settings.showGallerySubtitle = showSubtitle;
+            double? titleY;
+            double? coverY;
+            double? subtitleY;
+            for (final width in [801.0, 800.0, 799.0, 801.0]) {
+              tester.view.physicalSize =
+                  Size(width, 800) * tester.view.devicePixelRatio;
+              await settleNavigation();
+              expect(split, findsOneWidget);
+              expect(tester.element(gallery), same(openedDetail));
+              expect(subtitle, showSubtitle ? findsOneWidget : findsNothing);
+              final currentTitleY = tester.getTopLeft(headerTitle).dy;
+              final currentCoverY = tester.getTopLeft(headerCover).dy;
+              expect(currentTitleY, closeTo(titleY ??= currentTitleY, 1));
+              expect(currentCoverY, closeTo(coverY ??= currentCoverY, 1));
+              if (showSubtitle) {
+                final currentSubtitleY = tester.getTopLeft(subtitle).dy;
+                expect(currentSubtitleY, closeTo(subtitleY ??= currentSubtitleY, 1));
+              }
+            }
+          }
+        } finally {
+          settings.showGallerySubtitle = true;
+          tester.view.physicalSize = originalViewport;
+          await settleNavigation();
+        }
+        debugPrint('Pre-I4: gallery header stays in place across a square split window');
+
         final layout = Get.find<LayoutServices>();
         final previousProportion = layout.sideProportion;
         final favorites = Get.find<GalleryFavController>(tag: pageCtrlTag);

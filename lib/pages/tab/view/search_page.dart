@@ -977,8 +977,9 @@ class SearchTextFieldIn extends StatelessWidget {
   Widget build(BuildContext context) {
     return Obx(() {
       ehTheme.isDarkMode;
+      final excludeFocus = controller.isQuickSearchOpen;
       return KeyboardVisibilityBuilder(builder: (context, isKeyboardVisible) {
-        return CupertinoTextField(
+        final field = CupertinoTextField(
           style: const TextStyle(height: 1.25),
           decoration: BoxDecoration(
             color: ehTheme.textFieldBackgroundColor!.withOpacity(0.6),
@@ -1098,6 +1099,7 @@ class SearchTextFieldIn extends StatelessWidget {
           maxLines: (isKeyboardVisible && multiline) ? null : 1,
           textInputAction: TextInputAction.search,
         );
+        return ExcludeFocus(excluding: excludeFocus, child: field);
       });
     });
   }

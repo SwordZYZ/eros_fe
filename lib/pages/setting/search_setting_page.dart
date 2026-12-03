@@ -23,7 +23,7 @@ class SearchSettingPage extends StatelessWidget {
               trailing: const CupertinoListTileChevron(),
               onTap: () async {
                 await Get.toNamed(
-                  EHRoutes.quickSearch,
+                  EHRoutes.quickSearchManage,
                   id: RightPaneNavigator.idFor(context),
                 );
               },

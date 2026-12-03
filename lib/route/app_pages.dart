@@ -224,6 +224,10 @@ class AppPages {
       page: () => const QuickSearchListPage(),
     ),
     GetPage(
+      name: EHRoutes.quickSearchManage,
+      page: () => const QuickSearchListPage(autoSearch: false),
+    ),
+    GetPage(
       name: EHRoutes.customHosts,
       page: () => const CustomHostsPage(),
     ),
@@ -363,9 +367,12 @@ class AppPages {
               showCupertinoParallax: false,
             );
           case EHRoutes.quickSearch:
+          case EHRoutes.quickSearchManage:
             return GetPageRoute(
               settings: settings,
-              page: () => const QuickSearchListPage(),
+              page: () => QuickSearchListPage(
+                autoSearch: settings.name == EHRoutes.quickSearch,
+              ),
             );
           case EHRoutes.advancedSetting:
             return GetPageRoute(

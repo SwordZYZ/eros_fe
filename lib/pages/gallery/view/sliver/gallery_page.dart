@@ -89,9 +89,10 @@ class _GalleryPageState extends State<GalleryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final showSubtitleBelowBar = !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.iOS &&
-        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final showSubtitleBelowBar = WindowAwareToolbar.isEnabled(context) ||
+        (!kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.iOS &&
+            MediaQuery.orientationOf(context) == Orientation.landscape);
 
     Widget body = CustomScrollView(
       cacheExtent: 1000,
@@ -273,8 +274,19 @@ class GalleryNavigationBar extends StatelessWidget {
         return gt;
       });
 
-    if (WindowAwareToolbar.isEnabled(context) ||
-        WindowControlInsets.of(context).horizontal > 0) {
+    if (WindowAwareToolbar.isEnabled(context)) {
+      return PinnedHeaderSliver(
+        child: WindowAwareToolbar(
+          title: title,
+          enabled: true,
+          trailing: actions,
+          useNavigationBackLabel: true,
+          padding: const EdgeInsetsDirectional.only(end: 10),
+        ),
+      );
+    }
+
+    if (WindowControlInsets.of(context).horizontal > 0) {
       return CupertinoSliverNavigationBar(
         automaticallyImplyLeading: false,
         automaticallyImplyTitle: false,
