@@ -741,18 +741,39 @@ void main() {
       await settleNavigation();
       final quickSearch = find.byType(QuickSearchListPage);
       final savedTerm = find.byKey(const ValueKey(term));
+      final savedTermTile = find.descendant(
+        of: savedTerm,
+        matching: find.byType(CupertinoListTile),
+      );
+      final savedTermChevron = find.descendant(
+        of: savedTerm,
+        matching: find.byType(CupertinoListTileChevron),
+      );
       final managementRoute = ModalRoute.of(tester.element(quickSearch))!;
+      expect(savedTermChevron, findsNothing);
+      expect(tester.widget<CupertinoListTile>(savedTermTile).onTap, isNull);
       await tester.tap(savedTerm.hitTestable());
       await settleNavigation();
       expect(ModalRoute.of(tester.element(quickSearch)), same(managementRoute));
       expect(managementRoute.isCurrent, isTrue);
       expect(savedSearches, [term]);
+      final deleteAction = find.descendant(
+        of: savedTerm,
+        matching: find.byIcon(CupertinoIcons.delete),
+      ).hitTestable();
+      expect(deleteAction, findsNothing);
+      await tester.drag(
+        savedTerm,
+        Offset(-tester.getSize(savedTerm).width * 0.4, 0),
+      );
+      await settleNavigation();
+      expect(deleteAction, findsOneWidget);
       managementRoute.navigator!.pop();
       await settleNavigation();
       expect(searchSettings.hitTestable(), findsOneWidget);
       Navigator.of(tester.element(searchSettings)).pop();
       await settleNavigation();
-      debugPrint('Pre-I4: tapping a saved query in Settings keeps management open');
+      debugPrint('Quick-search management: no row tap action; swipe reveals Delete');
 
       unawaited(NavigatorUtil.goSearchPage());
       await settleNavigation();
@@ -783,6 +804,8 @@ void main() {
       await settleNavigation();
       expect(pickerController.searchFocusNode.hasFocus, isFalse);
       expect(tester.view.viewInsets.bottom, 0);
+      expect(savedTermChevron, findsOneWidget);
+      expect(tester.widget<CupertinoListTile>(savedTermTile).onTap, isNotNull);
       await tester.tap(savedTerm.hitTestable());
       await settleNavigation();
       expect(quickSearch, findsNothing);

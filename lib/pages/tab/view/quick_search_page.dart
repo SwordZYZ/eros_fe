@@ -242,12 +242,8 @@ class _QuickSearchListTile extends GetView<QuickSearchController> {
                 },
               )
             : null,
-        trailing: const CupertinoListTileChevron(),
-        onTap: () {
-          if (autoSearch) {
-            Navigator.of(context).pop<String>(text);
-          }
-        },
+        trailing: autoSearch ? const CupertinoListTileChevron() : null,
+        onTap: autoSearch ? () => Navigator.of(context).pop<String>(text) : null,
       ),
     );
   }
