@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Rect;
 
 import 'package:eros_fe/common/controller/quicksearch_controller.dart';
 import 'package:eros_fe/index.dart';
@@ -102,75 +103,71 @@ Future<void> exportQuickSearchToFile() async {
 }
 
 Future<void> importAppDataFromFile() async {
-  late String loadedStr;
-  if (GetPlatform.isAndroid) {
-    // SAF
-    try {
+  try {
+    final String loadedStr;
+    if (GetPlatform.isAndroid) {
       final uriList = await ss.openDocument();
-      final uri = uriList?.first;
-
-      if (uri != null) {
-        final byte = await ss.getDocumentContent(uri);
-        if (byte != null) {
-          // utf8
-          loadedStr = utf8.decode(byte);
-          logger.d('$loadedStr ');
-        }
+      if (uriList == null || uriList.isEmpty) {
+        return;
       }
-    } catch (e, s) {
-      logger.e('$e\n$s');
+      final bytes = await ss.getDocumentContent(uriList.first);
+      if (bytes == null) {
+        throw const FileSystemException('Could not read the selected backup');
+      }
+      loadedStr = utf8.decode(bytes);
+    } else {
+      final result = await FilePicker.platform.pickFiles();
+      if (result == null) {
+        return;
+      }
+      final filePath = result.files.single.path;
+      if (filePath == null) {
+        throw const FileSystemException('Could not read the selected backup');
+      }
+      loadedStr = await File(filePath).readAsString();
     }
-  } else {
-    final FilePickerResult? result = await FilePicker.platform.pickFiles();
-    if (result != null) {
-      final PlatformFile platFile = result.files.single;
-      final file = File(platFile.path!);
-      loadedStr = file.readAsStringSync();
-    }
+
+    final contents = loadedStr.trim();
+    final jsonStr = contents.startsWith('{')
+        ? contents
+        : utf8.decode(base64.decode(contents));
+    final profile =
+        Profile.fromJson(jsonDecode(jsonStr) as Map<String, dynamic>);
+    final currentProfile = Global.profile;
+    final restoredProfile = profile.copyWith(
+      user: currentProfile.user.clone(),
+      downloadConfig: profile.downloadConfig.copyWith(
+        downloadLocation: currentProfile.downloadConfig.downloadLocation.oN,
+      ),
+    );
+    await hiveHelper.saveProfile(restoredProfile);
+    Global.profile = restoredProfile;
+  } catch (error, stack) {
+    // Decode errors can contain backup contents, including private settings.
+    logger.e('App data import failed (${error.runtimeType})', stackTrace: stack);
+    showToast('Could not import app data');
+    return;
   }
 
-  late String jsonStr;
-  if (loadedStr.trim().startsWith('{')) {
-    logger.d('load json');
-    jsonStr = loadedStr;
-  } else {
-    logger.d('load base64');
-    final base64Str = loadedStr.trim();
-    jsonStr = utf8.decode(base64.decode(base64Str));
-  }
-
-  final user = Global.profile.user.clone();
-
-  final oriDownloadConfig = Global.profile.downloadConfig.clone();
-
-  final Map<String, dynamic> jsonMap =
-      jsonDecode(jsonStr) as Map<String, dynamic>;
-  final Profile profile = Profile.fromJson(jsonMap);
-
-  final _newDownloadConfig = profile.downloadConfig;
-
-  Global.profile = profile.copyWith(
-    user: user,
-    downloadConfig: _newDownloadConfig.copyWith(
-      downloadLocation: oriDownloadConfig.downloadLocation.oN,
-    ),
-  );
-  Global.saveProfile();
   Get.reloadAll(force: true);
   showToast('Import success');
 }
 
-Future<void> exportAppDataToFile({bool base64 = true}) async {
-  final Profile profile = Global.profile.copyWith(user: kDefUser);
-  final String jsonStr = jsonEncode(profile.toJson());
-  final String base64Str = base64Encode(utf8.encode(jsonStr));
-  final time = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
-  final tempFilePath =
-      path.join(Global.tempPath, 'fehviewer_profile_$time.json');
-  final tempFile = File(tempFilePath);
-  tempFile.writeAsStringSync(base64 ? base64Str : jsonStr);
-
+Future<void> exportAppDataToFile({
+  required Rect sharePositionOrigin,
+  bool base64 = true,
+}) async {
   try {
+    final profile = Global.profile.copyWith(user: kDefUser);
+    final jsonStr = jsonEncode(profile.toJson());
+    final time = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+    final tempFilePath =
+        path.join(Global.tempPath, 'fehviewer_profile_$time.json');
+    final tempFile = File(tempFilePath);
+    await tempFile.writeAsString(
+      base64 ? base64Encode(utf8.encode(jsonStr)) : jsonStr,
+    );
+
     if (GetPlatform.isAndroid) {
       // SAF
       final saveToDirPath = await ss.openDocumentTree();
@@ -187,26 +184,25 @@ Future<void> exportAppDataToFile({bool base64 = true}) async {
       }
     } else {
       if (Platform.isIOS) {
-        Share.shareXFiles([
-          XFile(
-            tempFilePath,
-            mimeType: '*/*',
-            name: path.basename(tempFilePath),
-          )
-        ]);
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(tempFilePath, name: path.basename(tempFilePath))],
+            sharePositionOrigin: sharePositionOrigin,
+          ),
+        );
         return;
       }
       logger.d('saveToDirPath');
       final saveToDirPath = await FilePicker.platform.getDirectoryPath();
       logger.d('saveToDirPath $saveToDirPath');
       if (saveToDirPath != null) {
-        final _dstPath = path.join(saveToDirPath, path.basename(tempFilePath));
-        tempFile.copySync(_dstPath);
+        final destination = path.join(saveToDirPath, path.basename(tempFilePath));
+        await tempFile.copy(destination);
       }
     }
-  } catch (e) {
-    showToast('$e');
-    rethrow;
+  } catch (error, stack) {
+    logger.e('App data export failed', error: error, stackTrace: stack);
+    showToast('Could not export app data');
   }
 }
 

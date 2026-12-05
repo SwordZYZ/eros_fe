@@ -53,3 +53,14 @@ ios_select_flutter() {
     return 1
   fi
 }
+
+ios_select_bundled_dart() {
+  local flutter_sdk_root
+  flutter_sdk_root="$("${flutter_command[@]}" --version --machine \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["flutterRoot"])')" || return 1
+  dart_command=("$flutter_sdk_root/bin/cache/dart-sdk/bin/dart")
+  if [[ ! -x "${dart_command[0]}" ]]; then
+    printf 'The pinned Flutter SDK does not contain its Dart executable.\n' >&2
+    return 1
+  fi
+}

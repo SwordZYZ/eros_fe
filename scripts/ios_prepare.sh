@@ -91,13 +91,7 @@ fi
 
 ios_select_flutter "$EXPECTED_FLUTTER_VERSION" || die "Could not select the pinned Flutter SDK"
 flutter_version="$EXPECTED_FLUTTER_VERSION"
-flutter_sdk_root="$("${flutter_command[@]}" --version --machine 2>/dev/null \
-  | python3 -c 'import json, sys; print(json.load(sys.stdin)["flutterRoot"])')" \
-  || die "Could not locate the Dart SDK bundled with Flutter"
-dart_command=("$flutter_sdk_root/bin/cache/dart-sdk/bin/dart")
-if [[ ! -x "${dart_command[0]}" ]]; then
-  die "The pinned Flutter SDK does not contain its Dart executable"
-fi
+ios_select_bundled_dart || die "Could not locate the Dart SDK bundled with Flutter"
 
 printf 'Preparing iOS %s configuration with Flutter %s and Xcode %s.\n' \
   "${mode#--}" "$flutter_version" "$xcode_version"

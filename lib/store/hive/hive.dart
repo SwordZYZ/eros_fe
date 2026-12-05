@@ -324,6 +324,9 @@ class HiveHelper {
   }
 
   set profile(Profile? val) {
-    _configBox.put(profileKey, jsonEncode(val));
+    saveProfile(val);
   }
+
+  Future<void> saveProfile(Profile? profile) =>
+      _configBox.put(profileKey, jsonEncode(profile));
 }

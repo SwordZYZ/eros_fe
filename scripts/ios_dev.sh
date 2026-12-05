@@ -9,7 +9,7 @@ usage() {
   printf '       %s pods [pod install arguments]\n' "$0" >&2
   printf '       %s build {ios|ipa} [Flutter build arguments]\n' "$0" >&2
   printf '       %s run [Flutter run arguments]\n' "$0" >&2
-  printf '       %s check | ci [--release]\n' "$0" >&2
+  printf '       %s check | check-navigation | ci [--release]\n' "$0" >&2
   printf '       %s smoke {--simulator|--device} {auto|UDID} [Flutter test arguments]\n' "$0" >&2
   printf '       %s logs {simulator|device} UDID BUNDLE_ID\n' "$0" >&2
   printf 'Set IOS_LOCK_WAIT=0 to reject a busy checkout instead of waiting.\n' >&2
@@ -38,6 +38,17 @@ capture() {
 case "$operation" in
   check)
     capture check bash "$SCRIPT_DIR/ios_env_check.sh" "$@"
+    ;;
+  check-navigation)
+    if [[ $# -ne 0 ]]; then usage; exit 2; fi
+    if [[ ! -s .dart_tool/package_config.json ]]; then
+      printf 'Run scripts/ios_dev.sh prepare --simulator before check-navigation.\n' >&2
+      exit 1
+    fi
+    ios_select_flutter 3.47.3
+    ios_select_bundled_dart
+    capture check-navigation "${dart_command[@]}" --packages=.dart_tool/package_config.json \
+      tool/check_ipad_navigation.dart
     ;;
   prepare)
     capture prepare bash "$SCRIPT_DIR/ios_prepare.sh" "$@"
@@ -97,6 +108,7 @@ case "$operation" in
     lock_hashes="$(shasum -a 256 pubspec.lock ios/Podfile.lock Gemfile.lock)"
     capture lock-tests python3 -m unittest discover -s tool/tests -v
     bash "$SCRIPT_DIR/ios_dev.sh" prepare --simulator
+    bash "$SCRIPT_DIR/ios_dev.sh" check-navigation
     bash "$SCRIPT_DIR/ios_dev.sh" check
     if [[ $# -eq 1 ]]; then
       bash "$SCRIPT_DIR/ios_dev.sh" build ios --simulator --debug

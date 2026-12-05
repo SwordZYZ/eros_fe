@@ -139,22 +139,26 @@ class ListViewAdvancedSetting extends StatelessWidget {
 
         SliverCupertinoListSection.listInsetGrouped(
           children: [
-            EhCupertinoListTile(
-              title: Text(L10n.of(context).export_app_data),
-              subtitle: Text(L10n.of(context).export_app_data_summary),
-              trailing: const CupertinoListTileChevron(),
-              onTap: () async {
-                // exportAppDataToFile(base64: !kDebugMode);
-                exportAppDataToFile();
-              },
+            Builder(
+              builder: (tileContext) => EhCupertinoListTile(
+                title: Text(L10n.of(tileContext).export_app_data),
+                subtitle: Text(L10n.of(tileContext).export_app_data_summary),
+                trailing: const CupertinoListTileChevron(),
+                onTap: () {
+                  final box = tileContext.findRenderObject() as RenderBox;
+                  final tile = box.localToGlobal(Offset.zero) & box.size;
+                  final window = Offset.zero & MediaQuery.sizeOf(tileContext);
+                  return exportAppDataToFile(
+                    sharePositionOrigin: tile.intersect(window),
+                  );
+                },
+              ),
             ),
             EhCupertinoListTile(
               title: Text(L10n.of(context).import_app_data),
               subtitle: Text(L10n.of(context).import_app_data_summary),
               trailing: const CupertinoListTileChevron(),
-              onTap: () async {
-                importAppDataFromFile();
-              },
+              onTap: importAppDataFromFile,
             ),
           ],
         ),

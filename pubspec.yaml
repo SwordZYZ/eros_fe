@@ -215,6 +215,7 @@ dependencies:
   path: ^1.9.1
 
 dev_dependencies:
+  analyzer: ^8.4.1
   flutter_test:
     sdk: flutter
   integration_test:

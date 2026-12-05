@@ -370,7 +370,7 @@ void main() {
       if (route == EHRoutes.layoutSetting || route == EHRoutes.searchSetting) {
         final (subLabel, subRoute) = route == EHRoutes.layoutSetting
             ? (l10n.tabbar_setting, EHRoutes.pageSetting)
-            : (l10n.quick_search, EHRoutes.quickSearch);
+            : (l10n.quick_search, EHRoutes.quickSearchManage);
         final subItem = find.text(subLabel).hitTestable();
         await waitFor(subItem);
         await tester.tap(subItem);
