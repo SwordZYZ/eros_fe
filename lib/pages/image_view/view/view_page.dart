@@ -421,9 +421,14 @@ class ImagePlugins extends GetView<ViewExtController> {
                       offset: logic.vState.showBar
                           ? Offset.zero
                           : const Offset(0, 1),
-                      child: ViewBottomBar(
-                        showActions: !showTopActions,
-                        actionInset: settingsInset,
+                      child: AnimatedSize(
+                        alignment: Alignment.topCenter,
+                        duration: const Duration(milliseconds: 160),
+                        curve: Curves.easeOut,
+                        child: ViewBottomBar(
+                          showActions: !showTopActions,
+                          actionInset: settingsInset,
+                        ),
                       ),
                     ),
                   ),

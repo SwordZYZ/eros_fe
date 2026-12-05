@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/main.dart' as app;
@@ -269,8 +270,10 @@ void main() {
     final sendImage = Completer<void>();
     final bytes = await file.readAsBytes();
     server.listen((request) async {
-      requested.complete();
-      await sendImage.future;
+      if (request.uri.path == '/fullimg') {
+        requested.complete();
+        await sendImage.future;
+      }
       request.response.headers
         ..contentType = ContentType('image', 'png')
         ..set('content-disposition', 'attachment; filename=reader-share.png');
@@ -310,15 +313,55 @@ void main() {
       endsWith('/reader-share.png'),
     );
     debugPrint('READER_SHARE_RESIZE verified after menu and delayed download');
+    await tester.pump(const Duration(milliseconds: 700));
+    final unrelatedCache = File.fromUri(
+      Directory(Global.tempPath).uri.resolve('reader-share-regression.hive'),
+    );
+    await unrelatedCache.writeAsString('unrelated cache database');
+    addTearDown(unrelatedCache.delete);
+    nativeShare = null;
+    unawaited(
+      showShareActionSheet(
+        tester.element(shareButton),
+        imageUrl: 'http://127.0.0.1:${server.port}/resampled',
+        gid: 'reader-share-${server.port}',
+        ser: 1,
+      ),
+    );
+    final resampledAction = find.text(L10n.current.resample_image).hitTestable();
+    await waitFor(resampledAction);
+    await tester.tap(resampledAction);
+    for (var frame = 0; frame < 100 && nativeShare == null; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    checkShareOrigin();
+    final resampledPath =
+        (nativeShare!.arguments as Map)['paths'].single as String;
+    expect(resampledPath, endsWith('/reader-share.png'));
+    expect(await File(resampledPath).readAsBytes(), bytes);
+    expect(await unrelatedCache.readAsString(), 'unrelated cache database');
+    debugPrint('READER_RESAMPLED_SHARE verified bytes with unrelated Hive file');
     tester.view.physicalSize = deviceSize;
     await tester.pump(const Duration(milliseconds: 700));
     await checkReadSettingsBack();
     const intermediateWidth = 580.0;
+    final wideBarTop = tester.getTopLeft(bottomBar).dy;
     tester.view.physicalSize = Size(
       intermediateWidth * tester.view.devicePixelRatio,
       deviceSize.height,
     );
     await tester.pump();
+    expect(tester.getTopLeft(bottomBar).dy, closeTo(wideBarTop, 0.5));
+    await tester.pump(const Duration(milliseconds: 80));
+    final intermediateBarTop = tester.getTopLeft(bottomBar).dy;
+    await tester.pump(const Duration(milliseconds: 100));
+    final compactBarTop = tester.getTopLeft(bottomBar).dy;
+    expect(compactBarTop, lessThan(wideBarTop));
+    // A busy simulator can skip the midpoint frame while still animating.
+    expect(intermediateBarTop, inInclusiveRange(compactBarTop, wideBarTop));
+    debugPrint(
+      'READER_BOTTOM_RESIZE top=$wideBarTop/$intermediateBarTop/$compactBarTop',
+    );
     checkToolbar([], insets);
     final wideStep = checkBottomActions(intermediateWidth);
     const smallerWidth = 480.0;

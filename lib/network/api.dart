@@ -531,60 +531,52 @@ class Api {
     String? fileName,
     ProgressCallback? progressCallback,
   }) async {
-    String? saveDir;
-    io.File? saveFile;
-    late String realSavePath;
+    final io.Directory directory;
     if (imageUrl.contains('/fullimg')) {
-      saveDir = path.join(
-          Global.tempPath, 'ori_image_temp', gid ?? '0', '${ser ?? 0}');
-      if (!io.Directory(saveDir).existsSync()) {
-        io.Directory(saveDir).createSync(recursive: true);
-      }
-    }
-
-    final dir = io.Directory(saveDir ?? Global.tempPath);
-    if (dir.existsSync()) {
-      logger.d('缓存文件 ${dir.path}');
-      dir.listSync().forEach((element) {
-        logger.d('path ${element.path}');
-        if (element is io.File) {
-          saveFile = element;
-          logger.d('读取缓存文件 ${saveFile?.path}');
+      directory = await io.Directory(
+        path.join(Global.tempPath, 'ori_image_temp', gid ?? '0', '${ser ?? 0}'),
+      ).create(recursive: true);
+      await for (final entry in directory.list()) {
+        if (entry is io.File && await entry.length() > 0) {
+          return entry.path;
         }
-      });
-    }
-
-    if (saveFile == null) {
-      await ehDownload(
-          progressCallback: progressCallback,
-          url: imageUrl,
-          savePathBuilder: (Headers headers) {
-            logger.d('headers:\n$headers');
-            final contentDisposition = headers.value('content-disposition');
-            logger.d('contentDisposition $contentDisposition');
-            final filename = contentDisposition
-                    ?.split(RegExp(r"filename(=|\*=UTF-8'')"))
-                    .last ??
-                '';
-            final fileNameDecode =
-                Uri.decodeFull(filename).replaceAll('/', '_');
-            logger.d('fileNameDecode: $fileNameDecode, fileName: $fileName');
-            if (fileNameDecode.isEmpty) {
-              realSavePath = path.join(
-                  saveDir ?? path.join(Global.tempPath, gid ?? '0'), fileName);
-            } else {
-              realSavePath = saveDir != null
-                  ? path.join(saveDir, fileNameDecode)
-                  : path.join(Global.tempPath, gid ?? '0', fileNameDecode);
-            }
-
-            return realSavePath;
-          });
+      }
     } else {
-      realSavePath = saveFile!.path;
+      // The system temp directory also contains cache databases and old exports.
+      directory = await io.Directory(Global.tempPath).createTemp('reader-image-');
     }
 
-    return realSavePath;
+    String? savePath;
+    await ehDownload(
+      progressCallback: progressCallback,
+      url: imageUrl,
+      savePathBuilder: (headers) {
+        final disposition = headers.value('content-disposition') ?? '';
+        final headerName = RegExp(
+          r'''(?:^|;)\s*filename(?:\*=UTF-8''|=)(?:"([^"]+)"|([^;]+))''',
+          caseSensitive: false,
+        ).firstMatch(disposition);
+        final uri = Uri.tryParse(imageUrl);
+        final urlName = uri == null || uri.pathSegments.isEmpty
+            ? ''
+            : uri.pathSegments.last;
+        final name = [
+          if (headerName != null)
+            Uri.decodeFull(headerName[1] ?? headerName[2] ?? ''),
+          if (fileName != null) fileName,
+          urlName,
+          'image.jpg',
+        ].map((name) => name.trim().replaceAll(RegExp(r'[/\\]'), '_')).firstWhere(
+              (name) => name.isNotEmpty && name != '.' && name != '..',
+            );
+        return savePath = path.join(directory.path, name);
+      },
+    );
+    final file = savePath == null ? null : io.File(savePath!);
+    if (file == null || !await file.exists() || await file.length() == 0) {
+      throw EhError(error: 'Image download produced no file');
+    }
+    return file.path;
   }
 
   // 保存图片到相册

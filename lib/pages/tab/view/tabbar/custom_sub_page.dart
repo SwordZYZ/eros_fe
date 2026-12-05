@@ -9,6 +9,7 @@ import 'package:get/get.dart';
 import '../../comm.dart';
 import '../constants.dart';
 import '../gallery_base.dart';
+import '../list/gallery_viewport_center.dart';
 import '../list/tab_base.dart';
 
 class SubListView<T extends CustomSubListController> extends StatefulWidget {
@@ -57,30 +58,32 @@ class _SubListViewState<T extends CustomSubListController>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return CustomScrollView(
-      cacheExtent: kTabViewCacheExtent,
-      physics:
-          const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-      slivers: [
-        SliverSafeArea(
-          top: widget.pinned,
-          bottom: false,
-          sliver: _buildRefresh(context),
-        ),
-        SliverSafeArea(
-          top: false,
-          bottom: false,
-          sliver: GalleryCardTitleScope(child: _buildListView()),
-        ),
-        Obx(() {
-          return SliverSafeArea(
-            sliver: EndIndicator(
-              pageState: subController.pageState,
-              onRetry: subController.retryPageLoad,
-            ),
-          );
-        }),
-      ],
+    return GalleryViewportCenter(
+      child: CustomScrollView(
+        cacheExtent: kTabViewCacheExtent,
+        physics:
+            const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        slivers: [
+          SliverSafeArea(
+            top: widget.pinned,
+            bottom: false,
+            sliver: _buildRefresh(context),
+          ),
+          SliverSafeArea(
+            top: false,
+            bottom: false,
+            sliver: GalleryCardTitleScope(child: _buildListView()),
+          ),
+          Obx(() {
+            return SliverSafeArea(
+              sliver: EndIndicator(
+                pageState: subController.pageState,
+                onRetry: subController.retryPageLoad,
+              ),
+            );
+          }),
+        ],
+      ),
     );
   }
 

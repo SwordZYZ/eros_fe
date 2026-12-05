@@ -98,6 +98,7 @@ const _blockedPagination = bool.fromEnvironment(
 const _returnCase = String.fromEnvironment('IOS_RETURN_CASE');
 const _toolbarPilot = bool.fromEnvironment('IOS_IPAD_TOOLBAR_PILOT');
 const _labelOrigins = bool.fromEnvironment('IOS_BACK_LABEL_ORIGINS');
+const _resizeCenter = bool.fromEnvironment('IOS_GALLERY_RESIZE_CENTER');
 const _blockedTitle = 'ブロック対象のページ';
 
 class _OfflineAvatar extends AvatarController {
@@ -399,7 +400,9 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized()
     ..framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  const testName = _toolbarPilot
+  const testName = _resizeCenter
+      ? 'gallery retains its viewport midpoint across resize'
+      : _toolbarPilot
       ? 'history and comments share the window-aware toolbar'
       : _rightPaneFlow
       ? 'iPad right pane preserves navigation and replaces unrelated flows'
@@ -416,7 +419,13 @@ void main() {
       : 'iPad detail back preserves the left list position';
   testWidgets(testName, (tester) async {
     final physicalSize = tester.view.physicalSize;
-    if (_toolbarPilot) {
+    if (_resizeCenter) {
+      final size = _returnCase == 'split'
+          ? const Size(1030, 800)
+          : const Size(390, 800);
+      tester.view.physicalSize = size * tester.view.devicePixelRatio;
+      addTearDown(tester.view.resetPhysicalSize);
+    } else if (_toolbarPilot) {
       final size = _returnCase == 'split'
           ? const Size(1030, 800)
           : const Size(540, 800);
@@ -622,6 +631,33 @@ void main() {
     }
 
     expect(tester.takeException(), isNull, reason: 'fixture startup');
+
+    if (_resizeCenter) {
+      final position = Scrollable.of(
+        visibleCards().first,
+        axis: Axis.vertical,
+      ).position;
+      position.jumpTo(830);
+      await settleNavigation();
+      final originalSize = tester.view.physicalSize;
+      final originalOffset = position.pixels;
+      final originalExtent = position.viewportDimension;
+      final originalMidpoint = originalOffset + originalExtent / 2;
+      final smaller = _returnCase == 'split'
+          ? const Size(1030, 680)
+          : const Size(800, 390);
+      tester.view.physicalSize = smaller * tester.view.devicePixelRatio;
+      await settleNavigation();
+      expect(position.viewportDimension, lessThan(originalExtent));
+      expect(position.pixels + position.viewportDimension / 2,
+          closeTo(originalMidpoint, 1));
+      tester.view.physicalSize = originalSize;
+      await settleNavigation();
+      expect(position.pixels, closeTo(originalOffset, 1));
+      expect(tester.takeException(), isNull);
+      debugPrint('GALLERY_RESIZE_CENTER $_returnCase: passed');
+      return;
+    }
 
     Future<void> sendStatusBarTap() async {
       const channel = SystemChannels.statusBar;
