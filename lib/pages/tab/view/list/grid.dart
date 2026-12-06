@@ -7,6 +7,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 import 'package:keframe/keframe.dart';
 
+import 'gallery_viewport_center.dart';
+
 class EhGridView extends StatelessWidget {
   const EhGridView(this.galleryProviders, this.tabTag,
       {this.next,
@@ -52,15 +54,19 @@ class EhGridView extends StatelessWidget {
             final GalleryProvider _provider = galleryProviders[index];
             GalleryItemController.bindToCard(_provider);
 
-            return FrameSeparateWidget(
+            return GalleryViewportCard(
+              gid: _provider.gid ?? '',
               index: index,
-              placeHolder: const GalleryItemGridPlaceHolder(),
-              child: GalleryItemGrid(
-                key: index == lastTopItemIndex
-                    ? centerKey
-                    : ValueKey(_provider.gid),
-                galleryProvider: _provider,
-                tabTag: tabTag,
+              child: FrameSeparateWidget(
+                index: index,
+                placeHolder: const GalleryItemGridPlaceHolder(),
+                child: GalleryItemGrid(
+                  key: index == lastTopItemIndex
+                      ? centerKey
+                      : ValueKey(_provider.gid),
+                  galleryProvider: _provider,
+                  tabTag: tabTag,
+                ),
               ),
             );
           },

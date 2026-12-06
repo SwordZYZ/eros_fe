@@ -1,14 +1,13 @@
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/item/controller/galleryitem_controller.dart';
 import 'package:eros_fe/pages/item/gallery_item_flow.dart';
 import 'package:eros_fe/pages/item/gallery_item_flow_large.dart';
-import 'package:eros_fe/pages/item/item_base.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
-import 'package:keframe/keframe.dart';
 import 'package:waterfall_flow/waterfall_flow.dart';
+
+import 'gallery_viewport_center.dart';
 
 class EhWaterfallFlow extends StatelessWidget {
   const EhWaterfallFlow(
@@ -74,35 +73,26 @@ class EhWaterfallFlow extends StatelessWidget {
             final GalleryProvider _provider = galleryProviders[index];
             GalleryItemController.bindToCard(_provider);
 
-            if (large) {
-              Widget item = GalleryItemFlowLarge(
-                key: index == lastTopItemIndex
-                    ? centerKey
-                    : ValueKey(_provider.gid),
-                galleryProvider: _provider,
-                tabTag: tabTag,
-              );
-
-              item = FrameSeparateWidget(
-                index: index,
-                child: item,
-                placeHolder: _WaterfallFlowPlaceHolder(
-                  aspectRatio:
-                      (_provider.imgWidth ?? 300) / (_provider.imgWidth ?? 400),
-                  large: large,
-                ),
-              );
-
-              return item;
-            } else {
-              return GalleryItemFlow(
-                key: index == lastTopItemIndex
-                    ? centerKey
-                    : ValueKey(_provider.gid),
-                galleryProvider: _provider,
-                tabTag: tabTag,
-              );
-            }
+            final itemKey = index == lastTopItemIndex
+                ? centerKey
+                : ValueKey(_provider.gid);
+            // A column change remounts masonry children. The card must lay
+            // out its real content and height on the first frame.
+            return GalleryViewportCard(
+              gid: _provider.gid ?? '',
+              index: index,
+              child: large
+                  ? GalleryItemFlowLarge(
+                      key: itemKey,
+                      galleryProvider: _provider,
+                      tabTag: tabTag,
+                    )
+                  : GalleryItemFlow(
+                      key: itemKey,
+                      galleryProvider: _provider,
+                      tabTag: tabTag,
+                    ),
+            );
           },
           childCount: galleryProviders.length,
         ),
@@ -133,50 +123,5 @@ class EhWaterfallFlow extends StatelessWidget {
         return defaultMaxCrossAxisExtent;
       }
     }
-  }
-}
-
-class _WaterfallFlowPlaceHolder extends StatelessWidget {
-  const _WaterfallFlowPlaceHolder({
-    Key? key,
-    required this.aspectRatio,
-    required this.large,
-  }) : super(key: key);
-  final double aspectRatio;
-  final bool large;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12.0),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AspectRatio(
-            aspectRatio: aspectRatio,
-            child: Container(
-              color: CupertinoDynamicColor.resolve(
-                  CupertinoColors.systemGrey4, context),
-            ),
-          ),
-          if (large)
-            Container(
-              height: 80,
-              color: CupertinoDynamicColor.resolve(
-                  ehTheme.itemBackgroundColor!, context),
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              child: const Column(
-                children: [
-                  PlaceHolderLine(),
-                  PlaceHolderLine(),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
   }
 }

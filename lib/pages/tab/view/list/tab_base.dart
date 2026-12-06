@@ -17,6 +17,7 @@ import 'package:flutter_list_view/flutter_list_view.dart';
 import 'package:get/get.dart';
 import 'package:keframe/keframe.dart';
 
+import 'gallery_viewport_center.dart';
 import 'grid.dart';
 import 'sliver_list.dart';
 import 'waterfall_flow.dart';
@@ -295,14 +296,18 @@ Widget buildGallerySliverListSimpleView(
         final GalleryProvider _provider = galleryProviders[index];
         GalleryItemController.bindToCard(_provider);
 
-        return FrameSeparateWidget(
-          // Recycled elements can otherwise paint the previous gallery for a frame.
-          key: ValueKey(_provider.gid ?? _provider),
+        return GalleryViewportCard(
+          gid: _provider.gid ?? '',
           index: index,
-          placeHolder: const GalleryItemSimplePlaceHolder(),
-          child: GalleryItemSimpleWidget(
-            galleryProvider: _provider,
-            tabTag: tabTag,
+          child: FrameSeparateWidget(
+            // Recycled elements can otherwise paint the previous gallery for a frame.
+            key: ValueKey(_provider.gid ?? _provider),
+            index: index,
+            placeHolder: const GalleryItemSimplePlaceHolder(),
+            child: GalleryItemSimpleWidget(
+              galleryProvider: _provider,
+              tabTag: tabTag,
+            ),
           ),
         );
       },

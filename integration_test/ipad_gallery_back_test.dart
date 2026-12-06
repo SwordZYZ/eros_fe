@@ -36,6 +36,7 @@ import 'package:eros_fe/pages/image_view/controller/view_controller.dart';
 import 'package:eros_fe/pages/image_view/view/view_page.dart';
 import 'package:eros_fe/pages/controller/favorite_sel_controller.dart';
 import 'package:eros_fe/pages/item/gallery_item.dart';
+import 'package:eros_fe/pages/item/gallery_item_flow_large.dart';
 import 'package:eros_fe/pages/setting/search_setting_page.dart';
 import 'package:eros_fe/pages/tab/controller/download_view_controller.dart';
 import 'package:eros_fe/pages/tab/controller/enum.dart' show PageState;
@@ -51,6 +52,7 @@ import 'package:eros_fe/pages/tab/fetch_list.dart'
 import 'package:eros_fe/pages/tab/view/download_page.dart';
 import 'package:eros_fe/pages/tab/view/empty.dart';
 import 'package:eros_fe/pages/tab/view/history_page.dart';
+import 'package:eros_fe/pages/tab/view/list/gallery_viewport_center.dart';
 import 'package:eros_fe/pages/tab/view/list/tab_base.dart';
 import 'package:eros_fe/pages/tab/view/home_page_large.dart';
 import 'package:eros_fe/pages/tab/view/quick_search_page.dart';
@@ -99,6 +101,9 @@ const _returnCase = String.fromEnvironment('IOS_RETURN_CASE');
 const _toolbarPilot = bool.fromEnvironment('IOS_IPAD_TOOLBAR_PILOT');
 const _labelOrigins = bool.fromEnvironment('IOS_BACK_LABEL_ORIGINS');
 const _resizeCenter = bool.fromEnvironment('IOS_GALLERY_RESIZE_CENTER');
+const _resizeLargeWaterfall = bool.fromEnvironment(
+  'IOS_GALLERY_RESIZE_LARGE_WATERFALL',
+);
 const _blockedTitle = 'ブロック対象のページ';
 
 class _OfflineAvatar extends AvatarController {
@@ -334,11 +339,14 @@ List<GalleryProvider> _seedGalleries() {
       imgUrl: _coverUrl,
       imgUrlL: _coverUrl,
       imgWidth: 264,
-      imgHeight: 264,
+      imgHeight: _resizeLargeWaterfall ? 220 + 28 * (index % 7) : 264,
       japaneseTitle: '日本語のテスト $index',
       englishTitle: 'Local gallery $index',
       category: 'misc',
       uploader: 'Local fixture',
+      simpleTags: _resizeLargeWaterfall
+          ? const [SimpleTag(text: 'fixture tag', translat: 'fixture tag')]
+          : null,
       posted: '2026-01-01 00:00',
       language: 'English',
       filecount: '1',
@@ -400,7 +408,9 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized()
     ..framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  const testName = _resizeCenter
+  const testName = _resizeLargeWaterfall
+      ? 'large waterfall keeps full cards when rotation changes columns'
+      : _resizeCenter
       ? 'gallery retains its viewport midpoint across resize'
       : _toolbarPilot
       ? 'history and comments share the window-aware toolbar'
@@ -419,7 +429,10 @@ void main() {
       : 'iPad detail back preserves the left list position';
   testWidgets(testName, (tester) async {
     final physicalSize = tester.view.physicalSize;
-    if (_resizeCenter) {
+    if (_resizeLargeWaterfall) {
+      tester.view.physicalSize = const Size(640, 880) * tester.view.devicePixelRatio;
+      addTearDown(tester.view.resetPhysicalSize);
+    } else if (_resizeCenter) {
       final size = _returnCase == 'split'
           ? const Size(1030, 800)
           : const Size(390, 800);
@@ -464,7 +477,7 @@ void main() {
             ? _profileId
             : 'ipad-gallery-back-fixture-$index',
         name: '测试 ${index + 1}',
-        listModeValue: 'list',
+        listModeValue: _resizeLargeWaterfall ? 'waterfallLarge' : 'list',
       ),
     );
     Global.profile = Global.profile.copyWith(
@@ -474,7 +487,8 @@ void main() {
       ).oN,
     );
     final settings = Get.find<EhSettingService>();
-    settings.tabletLayoutType = TabletLayout.automatic;
+    settings.tabletLayoutType =
+        _resizeLargeWaterfall ? TabletLayout.never : TabletLayout.automatic;
     final showJapanese = settings.jpnTitleInGalleryPage;
     final showSubtitle = settings.showGallerySubtitle;
     final showCardJapanese = settings.jpnTitleInGalleryCards;
@@ -555,7 +569,10 @@ void main() {
 
     // FlutterSliverList does not expose its children through the onstage
     // visitor. Hit testing below still filters out clipped and cached cards.
-    final cards = find.byType(GalleryItemWidget, skipOffstage: false);
+    final cards = find.byType(
+      _resizeLargeWaterfall ? GalleryItemFlowLarge : GalleryItemWidget,
+      skipOffstage: false,
+    );
     final gallery = find.byType(GalleryPage);
     final navigationBackButtons = find.byWidgetPredicate(
       (widget) =>
@@ -631,6 +648,73 @@ void main() {
     }
 
     expect(tester.takeException(), isNull, reason: 'fixture startup');
+
+    if (_resizeLargeWaterfall) {
+      final visible = find.byType(GalleryViewportCard).hitTestable();
+      final position = Scrollable.of(
+        visible.evaluate().first,
+        axis: Axis.vertical,
+      ).position;
+      binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
+      position.jumpTo(2200);
+      await settleNavigation();
+      final pane = find.ancestor(
+        of: visible.first,
+        matching: find.byType(GalleryViewportCenter),
+      ).first;
+      final center = tester.getCenter(pane);
+      double distanceToCard(Element element) {
+        final rect = tester.getRect(cardFinder(element));
+        return (center - Offset(
+          center.dx.clamp(rect.left, rect.right),
+          center.dy.clamp(rect.top, rect.bottom),
+        )).distanceSquared;
+      }
+
+      final centralCards = visible.evaluate().toList()
+        ..sort((a, b) {
+          final byDistance = distanceToCard(a).compareTo(distanceToCard(b));
+          return byDistance == 0
+              ? (a.widget as GalleryViewportCard).index.compareTo(
+                  (b.widget as GalleryViewportCard).index,
+                )
+              : byDistance;
+        });
+      final originalGid = (centralCards.first.widget as GalleryViewportCard).gid;
+      final restored = find.byWidgetPredicate(
+        (widget) => widget is GalleryViewportCard && widget.gid == originalGid,
+      ).hitTestable();
+
+      for (final size in [
+        const Size(880, 640),
+        const Size(640, 880),
+        const Size(860, 880),
+      ]) {
+        tester.view.physicalSize = size * tester.view.devicePixelRatio;
+        await tester.pump();
+        expect(visible, findsWidgets, reason: 'visible cards after resizing to $size');
+        for (final element in visible.evaluate()) {
+          final trackedCard = element.widget as GalleryViewportCard;
+          final content = find.descendant(
+            of: cardFinder(element),
+            matching: find.byType(GalleryItemFlowLarge),
+          );
+          expect(content, findsOneWidget,
+              reason: 'card ${trackedCard.gid} must never become a full-card placeholder');
+          expect(find.descendant(of: content, matching: find.text('fixture tag')),
+              findsWidgets);
+          expect(find.descendant(of: content, matching: find.textContaining('Local gallery')),
+              findsOneWidget);
+        }
+        for (var frame = 0; frame < 16; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(restored, findsOneWidget, reason: 'original gallery remains on screen');
+      }
+      expect(tester.takeException(), isNull);
+      debugPrint('LARGE_WATERFALL_ROTATION: first frame and gallery retention passed');
+      return;
+    }
 
     if (_resizeCenter) {
       final position = Scrollable.of(

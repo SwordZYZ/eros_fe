@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:eros_fe/common/controller/image_block_controller.dart';
 import 'package:eros_fe/index.dart';
@@ -200,8 +198,91 @@ class ExtendedImageRect extends StatefulWidget {
   State<ExtendedImageRect> createState() => _ExtendedImageRectState();
 }
 
+class _RectImage extends StatefulWidget {
+  const _RectImage({required this.provider, required this.sourceRect});
+
+  final ImageProvider provider;
+  final Rect? sourceRect;
+
+  @override
+  State<_RectImage> createState() => _RectImageState();
+}
+
+class _RectImageState extends State<_RectImage> {
+  ImageStream? _stream;
+  ImageInfo? _info;
+  bool _failed = false;
+  late final _listener = ImageStreamListener(
+    (info, synchronous) {
+      final previous = _info;
+      if (synchronous) {
+        _info = info;
+        _failed = false;
+      } else {
+        setState(() {
+          _info = info;
+          _failed = false;
+        });
+      }
+      previous?.dispose();
+    },
+    onError: (error, stack) => setState(() => _failed = true),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_RectImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.provider != oldWidget.provider) _resolve();
+  }
+
+  void _resolve() {
+    final next = widget.provider.resolve(createLocalImageConfiguration(context));
+    if (_stream != null && _stream!.key == next.key) return;
+    _stream?.removeListener(_listener);
+    _info?.dispose();
+    _info = null;
+    _failed = false;
+    _stream = next;
+    next.addListener(_listener);
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    _info?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final info = _info;
+    final rect = widget.sourceRect;
+    if (info != null) {
+      return ExtendedRawImage(
+        image: info.image,
+        width: rect?.width,
+        height: rect?.height,
+        fit: BoxFit.fill,
+        sourceRect: rect,
+      );
+    }
+    return Center(
+      child: _failed
+          ? const Icon(Icons.error)
+          : const CupertinoActivityIndicator(),
+    );
+  }
+}
+
 class _ExtendedImageRectState extends State<ExtendedImageRect> {
   Map<String, String> _httpHeaders = {};
+  int _retry = 0;
 
   @override
   void initState() {
@@ -217,55 +298,15 @@ class _ExtendedImageRectState extends State<ExtendedImageRect> {
     }
   }
 
-  Future<ImageInfo> getImageInfo(ImageProvider imageProvider) {
-    Completer<ImageInfo> completer = Completer();
-    imageProvider.resolve(const ImageConfiguration()).addListener(
-      ImageStreamListener(
-        (ImageInfo info, bool _) {
-          if (!completer.isCompleted) {
-            completer.complete(info);
-          }
-        },
-      ),
-    );
-    return completer.future;
-  }
-
-  late Future<ImageInfo> imgFuture;
-
   @override
   Widget build(BuildContext context) {
     return CachedNetworkImage(
+        key: ValueKey((widget.url, _retry)),
         cacheManager: imageCacheManager(ser: null),
-        imageBuilder: (BuildContext context, ImageProvider imageProvider) {
-          imgFuture = getImageInfo(imageProvider);
-          return FutureBuilder(
-              future: imgFuture,
-              builder:
-                  (BuildContext context, AsyncSnapshot<ImageInfo> snapshot) {
-                final imageInfo = snapshot.data;
-                if (imageInfo != null) {
-                  logger.t('url: ${widget.url} imageInfo: $imageInfo');
-                  return ExtendedRawImage(
-                    image: snapshot.data!.image,
-                    width: widget.sourceRect?.width,
-                    height: widget.sourceRect?.height,
-                    fit: BoxFit.fill,
-                    sourceRect: widget.sourceRect,
-                  );
-                } else {
-                  return Center(
-                    child: Container(
-                      alignment: Alignment.center,
-                      color: CupertinoDynamicColor.resolve(
-                          CupertinoColors.systemGrey5.withOpacity(0.2),
-                          context),
-                      child: const CupertinoActivityIndicator(),
-                    ),
-                  );
-                }
-              });
-        },
+        imageBuilder: (context, imageProvider) => _RectImage(
+          provider: imageProvider,
+          sourceRect: widget.sourceRect,
+        ),
         httpHeaders: _httpHeaders,
         width: widget.width,
         height: widget.height,
@@ -289,14 +330,7 @@ class _ExtendedImageRectState extends State<ExtendedImageRect> {
           logger.e('error: ${error.runtimeType}, $error');
           return GestureDetector(
             behavior: HitTestBehavior.deferToChild,
-            onTap: () {
-              logger.d('reload');
-              setState(() {
-                imgFuture = getImageInfo(
-                  CachedNetworkImageProvider(widget.url, headers: _httpHeaders),
-                );
-              });
-            },
+            onTap: () => setState(() => _retry++),
             child: Container(
               alignment: Alignment.center,
               child: const Icon(

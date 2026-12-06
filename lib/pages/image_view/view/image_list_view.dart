@@ -173,11 +173,7 @@ class _ImageListViewState extends State<ImageListView> {
               final vState = logic.vState;
 
               // 计算容器高度
-              double? height = calcHeight(itemSer, vState);
-
-              if (height != null) {
-                height += vState.showPageInterval ? 8 : 0;
-              }
+              final height = calcHeight(itemSer, vState);
 
               loggerSimple.t('builder itemBuilder $itemSer $height');
 
@@ -244,14 +240,18 @@ class _ImageListViewState extends State<ImageListView> {
                     }
                   });
 
-              return AnimatedContainer(
-                padding:
-                    EdgeInsets.only(bottom: vState.showPageInterval ? 8 : 0),
-                height: height ?? context.mediaQueryShortestSide,
+              return TweenAnimationBuilder<double>(
+                tween: Tween(end: vState.showPageInterval ? 8 : 0),
                 duration: const Duration(milliseconds: 200),
                 curve: Curves.ease,
-                // child: !kDebugMode ? viewImage : viewImage2,
                 child: viewImage,
+                builder: (context, gap, child) => SizedBox(
+                  height: (height ?? context.mediaQueryShortestSide) + gap,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: gap),
+                    child: child,
+                  ),
+                ),
               );
             }),
       );

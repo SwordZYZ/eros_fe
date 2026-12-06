@@ -309,18 +309,13 @@ GalleryList parseGalleryList(
             favcatList.firstWhereOrNull((fav) => fav.favTitle == favTitle)?.favId ??
             '';
 
-    String _uplader = '';
+    final elmGl4c = tr.querySelector('td.gl4c.glhide');
+    final uploader = elmGl4c?.children.firstOrNull?.text.trim() ?? '';
     String _filecount = '';
     if (!isFavorite) {
-      final dom.Element? elmGl4c = tr.querySelector('td.gl4c.glhide');
-      if (elmGl4c != null) {
-// 上传者
-        _uplader = elmGl4c.children[0].text;
-
 // 文件数量
-        _filecount =
-            RegExp(r'\d+').firstMatch(elmGl4c.children[1].text)!.group(0) ?? '';
-      }
+      final pages = elmGl4c?.children.elementAtOrNull(1)?.text ?? '';
+      _filecount = RegExp(r'\d+').firstMatch(pages)?.group(0) ?? '';
     } else {
       final dom.Element elmGl2c = tr.children[1];
       _filecount = RegExp(r'\d+')
@@ -346,7 +341,7 @@ GalleryList parseGalleryList(
         isRatinged: isRatinged,
         favTitle: favTitle,
         favcat: favcat,
-        uploader: _uplader,
+        uploader: uploader,
         filecount: _filecount,
         translated: _translated,
         favNote: favNote,

@@ -51,6 +51,22 @@ void main() {
     Get.reset();
   });
 
+  test('reads nonempty uploaders by gallery ID from a partial response', () async {
+    server.galleryMetadata = [
+      {'gid': 3, 'uploader': '  Third  '},
+      {'gid': 2, 'error': 'missing'},
+      {'gid': 4, 'uploader': ' '},
+      {'gid': 1, 'uploader': 'First'},
+    ];
+    expect(
+      await Api.getGalleryUploaders(
+        [['1', 'abc'], ['2', 'def'], ['3', 'ghi'], ['4', 'jkl']],
+        baseUrl: server.origin,
+      ),
+      {'1': 'First', '3': 'Third'},
+    );
+  });
+
   test('confirms add, move and removal against fresh server state', () async {
     expect((await galleryGetFavorite('1', 'token')).selectFavcat, isNull);
     await galleryAddFavorite('1', 'token', favcat: '0', favnote: 'a & 中文');

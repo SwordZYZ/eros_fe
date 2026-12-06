@@ -171,16 +171,19 @@ class ImagePageView extends GetView<ViewExtController> {
           itemBuilder: (BuildContext context, int index) {
             logger.t('pageIndex $index ser ${index + 1}');
 
-            /// 单页
-            return ViewImage(
+            final image = ViewImage(
               imageSer: index + 1,
-              // enableDoubleTap: false,
-              // initialScale:
-              //     logic.vState.showPageInterval ? 1.000001 : 1.000001,
-              // initialScale: GetPlatform.isAndroid ? 1.000001 : 1.0,
               mode: ExtendedImageMode.gesture,
-              // enableSlideOutPage: !GetPlatform.isAndroid,
               enableSlideOutPage: logic.enableSlideOutPage,
+            );
+            // Keep page stride equal to the viewport during a live resize.
+            return Obx(
+              () => Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: logic.vState.showPageInterval ? 10 : 0,
+                ),
+                child: image,
+              ),
             );
           },
         );

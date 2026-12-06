@@ -173,7 +173,6 @@ class ViewExtController extends GetxController {
     extendedPageController = ExtendedPageController(
       initialPage: vState.pageIndex,
       shouldIgnorePointerWhenScrolling: true,
-      pageSpacing: vState.showPageInterval ? 20.0 : 0.0,
     );
 
     // 竖屏模式初始页码
@@ -359,7 +358,6 @@ class ViewExtController extends GetxController {
           ? pageController.page?.round() ?? vState.currentItemIndex
           : vState.currentItemIndex,
       shouldIgnorePointerWhenScrolling: true,
-      pageSpacing: vState.showPageInterval ? 20.0 : 0.0,
     );
   }
 

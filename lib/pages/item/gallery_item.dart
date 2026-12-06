@@ -122,15 +122,21 @@ class GalleryItemWidget extends StatelessWidget {
                           galleryItemController: itemController,
                         ),
                         const SizedBox(height: 6),
-                        // 上传者 或 收藏备注
-                        Text(
-                          (galleryProvider.uploader?.isNotEmpty ?? false)
-                              ? galleryProvider.uploader ?? ''
-                              : (galleryProvider.favNote?.isNotEmpty ?? false)
-                                  ? 'Note: ${galleryProvider.favNote ?? ''}'
-                                  : '',
+                        Text.rich(
+                          TextSpan(
+                            text: galleryProvider.uploader ?? '',
+                            children: [
+                              if (galleryProvider.favNote?.isNotEmpty == true)
+                                TextSpan(
+                                  text: '${galleryProvider.uploader?.isNotEmpty == true ? '\n' : ''}'
+                                      'Note: ${galleryProvider.favNote}',
+                                ),
+                            ],
+                          ),
                           style: const TextStyle(
-                              fontSize: 12, color: CupertinoColors.systemGrey),
+                            fontSize: 12,
+                            color: CupertinoColors.systemGrey,
+                          ),
                         ),
                         const Spacer(),
                         const SizedBox(height: 6),

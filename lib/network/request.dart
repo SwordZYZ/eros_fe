@@ -1099,11 +1099,13 @@ Future<ArchiverProvider> getArchiver(
 Future<String> postEhApi(
   String data, {
   bool forceRefresh = true,
+  String? baseUrl,
 }) async {
   const String url = '/api.php';
   DioHttpClient dioHttpClient = DioHttpClient(
       dioConfig: globalDioConfig.copyWith(
     contentType: Headers.jsonContentType,
+    baseUrl: baseUrl,
   ));
   DioHttpResponse httpResponse = await dioHttpClient.post(
     url,

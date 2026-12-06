@@ -181,14 +181,34 @@ class Api {
     return galleryProviders;
   }
 
-  static Future<List<dynamic>> _getGalleryMetadata(List<List<String>> gidList) async {
+  static Future<List<dynamic>> _getGalleryMetadata(
+    List<List<String>> gidList, {
+    String? baseUrl,
+  }) async {
     final results = <dynamic>[];
     for (final batch in EHUtils.splitList(gidList, 25)) {
       final request = jsonEncode({'gidlist': batch, 'method': 'gdata'});
-      final response = jsonDecode(await postEhApi(request));
+      final response = jsonDecode(await postEhApi(request, baseUrl: baseUrl));
       results.addAll(response['gmetadata'] as List<dynamic>);
     }
     return results;
+  }
+
+  static Future<Map<String, String>> getGalleryUploaders(
+    List<List<String>> gidList, {
+    required String baseUrl,
+  }) async {
+    final uploaders = <String, String>{};
+    for (final item in await _getGalleryMetadata(gidList, baseUrl: baseUrl)) {
+      if (item is! Map || item['gid'] == null || item.containsKey('error')) {
+        continue;
+      }
+      final uploader = item['uploader'];
+      if (uploader is String && uploader.trim().isNotEmpty) {
+        uploaders['${item['gid']}'] = uploader.trim();
+      }
+    }
+    return uploaders;
   }
 
   static Future<Map<String, String>> getJapaneseGalleryTitles(List<List<String>> gidList) async {

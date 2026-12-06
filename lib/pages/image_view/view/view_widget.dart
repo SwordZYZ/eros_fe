@@ -1450,15 +1450,7 @@ class ThumbnailListView extends GetView<ViewExtController> {
                               flex: (kThumbListViewHeight / 14).round(),
                               child: Container(
                                 alignment: Alignment.center,
-                                // child: _buildThumb(isCurrent, thumb),
-                                child: AnimatedCrossFade(
-                                  firstChild: _buildThumb(false, thumb),
-                                  secondChild: _buildThumb(true, thumb),
-                                  duration: 400.milliseconds,
-                                  crossFadeState: isCurrent
-                                      ? CrossFadeState.showSecond
-                                      : CrossFadeState.showFirst,
-                                ),
+                                child: _buildThumb(isCurrent, thumb),
                               ),
                             ),
                             if (logic.vState.showThumbList)
@@ -1510,15 +1502,16 @@ class ThumbnailListView extends GetView<ViewExtController> {
     );
   }
 
-  Container _buildThumb(bool isCurrent, Widget thumb) {
-    return Container(
+  Widget _buildThumb(bool isCurrent, Widget thumb) {
+    return AnimatedContainer(
+      duration: 200.milliseconds,
       decoration: BoxDecoration(
-        border: isCurrent
-            ? Border.all(
-                color: CupertinoColors.systemTeal,
-                width: kBorderWidth,
-              )
-            : null,
+        border: Border.all(
+          color: isCurrent
+              ? CupertinoColors.systemTeal
+              : const Color(0x00000000),
+          width: kBorderWidth,
+        ),
         borderRadius: BorderRadius.circular(kRadius + kBorderWidth),
       ),
       child: ClipRRect(

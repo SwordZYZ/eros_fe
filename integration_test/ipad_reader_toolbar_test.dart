@@ -42,8 +42,7 @@ void main() {
     await waitFor(root);
     final settings = Get.find<EhSettingService>();
     final previousPageInterval = settings.showPageInterval.value;
-    // The extended page view's spacing trips Flutter's fixed-extent assertion.
-    settings.showPageInterval.value = false;
+    settings.showPageInterval.value = true;
     addTearDown(() => settings.showPageInterval.value = previousPageInterval);
     final fixture = await Directory.systemTemp.createTemp('eros-reader-');
     addTearDown(() => fixture.delete(recursive: true));

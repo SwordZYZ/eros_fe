@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:eros_fe/common/controller/localfav_controller.dart';
 import 'package:eros_fe/index.dart';
+import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/network/request.dart';
 import 'package:eros_fe/pages/controller/favorite_sel_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabview_controller.dart';
@@ -15,6 +18,78 @@ class FavoriteSubListController extends TabViewController {
   late String favcat;
 
   final LocalFavController _localFavController = Get.find();
+  final _uploaders = <(String, String, String), String?>{};
+  final _pendingUploaders = <(String, String, String)>{};
+  String? _visibleSite;
+
+  @override
+  void change(List<GalleryProvider>? newState, {RxStatus? status}) {
+    if (favcat == 'l' || newState == null || status?.isSuccess != true) {
+      super.change(newState, status: status);
+      return;
+    }
+    final site = Api.getBaseUrl();
+    _visibleSite = site;
+    final rows = _withUploaders(site, newState);
+    super.change(rows, status: status);
+    final pending = <(String, String, String)>[];
+    for (final row in rows) {
+      final gid = row.gid;
+      final token = row.token;
+      if (gid == null ||
+          gid.isEmpty ||
+          token == null ||
+          token.isEmpty ||
+          row.uploader?.trim().isNotEmpty == true) {
+        continue;
+      }
+      final key = (site, gid, token);
+      if (!_uploaders.containsKey(key) && _pendingUploaders.add(key)) {
+        pending.add(key);
+      }
+    }
+    if (pending.isNotEmpty) unawaited(_loadUploaders(site, pending));
+  }
+
+  List<GalleryProvider> _withUploaders(
+    String site,
+    List<GalleryProvider> rows,
+  ) => [
+    for (final row in rows)
+      if (row.uploader?.trim().isNotEmpty == true)
+        row
+      else if (_uploaders[(site, row.gid, row.token)] case final String name)
+        row.copyWith(uploader: name.oN)
+      else
+        row,
+  ];
+
+  Future<void> _loadUploaders(
+    String site,
+    List<(String, String, String)> pending,
+  ) async {
+    try {
+      final result = await Api.getGalleryUploaders([
+        for (final (_, gid, token) in pending) [gid, token],
+      ], baseUrl: site);
+      if (isClosed) return;
+      for (final key in pending) {
+        _uploaders[key] = result[key.$2];
+      }
+      final rows = state;
+      if (rows != null &&
+          result.isNotEmpty &&
+          _visibleSite == site &&
+          Api.getBaseUrl() == site &&
+          status.isSuccess) {
+        super.change(_withUploaders(site, rows));
+      }
+    } catch (error) {
+      logger.w('Could not load favorite uploaders', error: error);
+    } finally {
+      _pendingUploaders.removeAll(pending);
+    }
+  }
 
   FavoriteSelectorController? get _favoriteSelectorController {
     if (Get.isRegistered<FavoriteSelectorController>()) {
@@ -36,7 +111,8 @@ class FavoriteSubListController extends TabViewController {
       final result = await requestFavoriteResults(favcat, refresh, token);
 
       logger.t(
-          'favcat $favcat, result prev:${result?.prevPage} next:${result?.nextPage}, max:${result?.maxPage}');
+        'favcat $favcat, result prev:${result?.prevPage} next:${result?.nextPage}, max:${result?.maxPage}',
+      );
 
       if (!ownsResultRequest(token)) return null;
       final categories = result?.favList;

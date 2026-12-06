@@ -23,11 +23,21 @@ class FavoriteServer {
   final writes = <Map<String, String>>[];
   bool showLoginPage = false;
   String? cover;
+  List<Map<String, Object?>>? galleryMetadata;
 
   Future<void> close() => _server.close(force: true);
 
   Future<void> _handle(HttpRequest request) async {
     final reply = request.response;
+    if (request.uri.path == '/api.php' && galleryMetadata != null) {
+      final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
+      if (request.method == 'POST' && body['method'] == 'gdata') {
+        reply.headers.contentType = ContentType.text;
+        reply.write(jsonEncode({'gmetadata': galleryMetadata}));
+        await reply.close();
+        return;
+      }
+    }
     final coverUrl = cover;
     if (coverUrl != null && request.uri.path.startsWith('/g/')) {
       final id = int.tryParse(category ?? '');

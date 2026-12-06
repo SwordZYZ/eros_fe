@@ -8,7 +8,7 @@ String _galleryRow(String marker) => '''
   <td class="gl3c glname">
     <a href="https://fixture.invalid/g/42/favorite/"><div class="glink">Test gallery</div></a>
   </td>
-  <td class="gl4c glhide"><div>Test</div><div>4 pages</div></td>
+<td class="gl4c glhide"><div>Test</div><div>99 pages</div></td>
 </tr></tbody></table>
 ''';
 
@@ -33,6 +33,8 @@ void main() {
     ).gallerys!.single;
     expect(gallery.favTitle, 'Category 6');
     expect(gallery.favcat, '6');
+    expect(gallery.uploader, 'Test');
+    expect(gallery.filecount, '4');
   });
 
   test('an ordinary dated cell without a favorite title stays unmarked', () {

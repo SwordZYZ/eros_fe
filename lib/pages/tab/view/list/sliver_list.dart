@@ -9,6 +9,8 @@ import 'package:flutter_list_view/flutter_list_view.dart';
 import 'package:get/get.dart';
 import 'package:keframe/keframe.dart';
 
+import 'gallery_viewport_center.dart';
+
 class EhSliverList extends StatelessWidget {
   const EhSliverList(this.galleryProviders, this.tabTag,
       {this.next,
@@ -55,14 +57,18 @@ class EhSliverList extends StatelessWidget {
           //   tabTag: tabTag,
           // );
 
-          return FrameSeparateWidget(
-            // Recycled elements can otherwise paint the previous gallery for a frame.
-            key: ValueKey(_provider.gid ?? _provider),
+          return GalleryViewportCard(
+            gid: _provider.gid ?? '',
             index: index,
-            placeHolder: const GalleryItemPlaceHolder(),
-            child: GalleryItemWidget(
-              galleryProvider: _provider,
-              tabTag: tabTag,
+            child: FrameSeparateWidget(
+              // Recycled elements can otherwise paint the previous gallery for a frame.
+              key: ValueKey(_provider.gid ?? _provider),
+              index: index,
+              placeHolder: const GalleryItemPlaceHolder(),
+              child: GalleryItemWidget(
+                galleryProvider: _provider,
+                tabTag: tabTag,
+              ),
             ),
           );
         },

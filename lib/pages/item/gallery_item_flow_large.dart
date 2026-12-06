@@ -20,6 +20,13 @@ const double kRadius = 12.0;
 const double kCategoryWidth = 38.0;
 const double kCategoryHeight = 28.0;
 
+double _coverRatio(int? width, int? height) {
+  if (width == null || height == null || width <= 0 || height <= 0) {
+    return 0.75;
+  }
+  return max(width / height, 0.5);
+}
+
 class GalleryItemFlowLarge extends StatelessWidget {
   const GalleryItemFlowLarge({
     super.key,
@@ -191,7 +198,7 @@ class _CoverWidget extends StatelessWidget {
     return Hero(
       tag: '${gid}_cover_$tabTag',
       child: AspectRatio(
-        aspectRatio: max(imgWidth / imgHeight, 1 / 2),
+        aspectRatio: _coverRatio(imgWidth, imgHeight),
         child: ClipRRect(
           borderRadius: _borderRadius,
           child: Container(
