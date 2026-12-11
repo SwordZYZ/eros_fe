@@ -47,19 +47,22 @@ class EhWaterfallFlow extends StatelessWidget {
 
     return SliverPadding(
       padding: EdgeInsets.all(_padding),
-      sliver: SliverWaterfallFlow(
-        key: key,
-        gridDelegate: SliverWaterfallFlowDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: getMaxCrossAxisExtent(),
-          crossAxisSpacing: crossAxisSpacing,
-          mainAxisSpacing: mainAxisSpacing,
-          lastChildLayoutTypeBuilder: (int index) =>
-              index == galleryProviders.length
-                  ? LastChildLayoutType.foot
-                  : LastChildLayoutType.none,
-        ),
-        delegate: SliverChildBuilderDelegate(
-          (BuildContext context, int index) {
+      sliver: _keepAnchorDuringDrag(
+        SliverWaterfallFlow(
+          key: key,
+          gridDelegate: SliverWaterfallFlowDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: getMaxCrossAxisExtent(),
+            crossAxisSpacing: crossAxisSpacing,
+            mainAxisSpacing: mainAxisSpacing,
+            lastChildLayoutTypeBuilder: (int index) =>
+                index == galleryProviders.length
+                ? LastChildLayoutType.foot
+                : LastChildLayoutType.none,
+          ),
+          delegate: SliverChildBuilderDelegate((
+            BuildContext context,
+            int index,
+          ) {
             if (galleryProviders.length - 1 < index) {
               return const SizedBox.shrink();
             }
@@ -93,17 +96,26 @@ class EhWaterfallFlow extends StatelessWidget {
                       tabTag: tabTag,
                     ),
             );
-          },
-          childCount: galleryProviders.length,
+          }, childCount: galleryProviders.length),
         ),
       ),
     );
   }
 
+  Widget _keepAnchorDuringDrag(Widget sliver) {
+    if (!large) return sliver;
+    return GalleryViewportMasonry(
+      itemCount: galleryProviders.length,
+      galleryIdAt: (index) => galleryProviders[index].gid,
+      sliver: sliver,
+    );
+  }
+
   double getMaxCrossAxisExtent() {
     if (large) {
-      final itemConfig =
-          _ehSettingService.getItemConfig(ListModeEnum.waterfallLarge);
+      final itemConfig = _ehSettingService.getItemConfig(
+        ListModeEnum.waterfallLarge,
+      );
       const defaultMaxCrossAxisExtent =
           EHConst.waterfallFlowLargeMaxCrossAxisExtent;
       if (itemConfig?.enableCustomWidth ?? false) {
@@ -112,8 +124,9 @@ class EhWaterfallFlow extends StatelessWidget {
         return defaultMaxCrossAxisExtent;
       }
     } else {
-      final itemConfig =
-          _ehSettingService.getItemConfig(ListModeEnum.waterfall);
+      final itemConfig = _ehSettingService.getItemConfig(
+        ListModeEnum.waterfall,
+      );
       final defaultMaxCrossAxisExtent = Get.context!.isPhone
           ? EHConst.waterfallFlowMaxCrossAxisExtent
           : EHConst.waterfallFlowMaxCrossAxisExtentTablet;

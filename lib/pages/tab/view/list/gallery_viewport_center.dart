@@ -3,12 +3,19 @@ import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:waterfall_flow/waterfall_flow.dart'
+    show RenderSliverWaterfallFlow, SliverWaterfallFlowParentData;
 
 /// Retains the visible gallery and its position when the pane resizes.
 class GalleryViewportCenter extends StatefulWidget {
-  const GalleryViewportCenter({super.key, required this.child});
+  const GalleryViewportCenter({
+    super.key,
+    required this.child,
+    this.isDividerDragging = false,
+  });
 
   final Widget child;
+  final bool isDividerDragging;
 
   @override
   State<GalleryViewportCenter> createState() => _GalleryViewportCenterState();
@@ -33,6 +40,7 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
   int _attempts = 0;
   double? _lower;
   double? _upper;
+  int _layoutCorrections = 0;
 
   List<_Card> _measureCards(RenderBox pane) => [
     for (final card in _cards)
@@ -58,6 +66,7 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
   }
 
   void _update() {
+    if (widget.isDividerDragging) return;
     final pane = context.findRenderObject();
     final position = _position;
     if (pane is! RenderBox ||
@@ -144,6 +153,79 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
     _jump(position, guess);
   }
 
+  double? _dragCorrection(
+    RenderSliverWaterfallFlow sliver,
+    int itemCount,
+    String? Function(int) galleryIdAt,
+  ) {
+    final anchor = _anchor;
+    final position = _position;
+    if (!widget.isDividerDragging ||
+        anchor == null ||
+        position == null ||
+        !position.hasContentDimensions ||
+        position.isScrollingNotifier.value ||
+        position.outOfRange ||
+        _layoutCorrections >= 4 ||
+        anchor.index >= itemCount ||
+        galleryIdAt(anchor.index) != anchor.gid) {
+      return null;
+    }
+
+    final first = sliver.firstChild;
+    final last = sliver.lastChild;
+    if (first == null || last == null) return null;
+    final firstIndex = sliver.indexOf(first);
+    final lastIndex = sliver.indexOf(last);
+    final constraints = sliver.constraints;
+    final extent = constraints.viewportMainAxisExtent;
+    final before = constraints.precedingScrollExtent;
+    final pixels = position.pixels;
+    double target;
+
+    if (anchor.index >= firstIndex && anchor.index <= lastIndex) {
+      var child = first;
+      while (sliver.indexOf(child) < anchor.index) {
+        final next = sliver.childAfter(child);
+        if (next == null) return null;
+        child = next;
+      }
+      final layout = child.parentData! as SliverWaterfallFlowParentData;
+      final start = layout.layoutOffset;
+      if (start == null) return null;
+      target =
+          before +
+          start +
+          (layout.trailingLayoutOffset - start) * anchor.cardFraction -
+          extent * anchor.paneFraction;
+    } else {
+      // The new columns may have pushed the target outside the layout cache.
+      // Search within this frame so intermediate scroll positions aren't painted.
+      final forward = anchor.index > lastIndex;
+      if (forward) {
+        _lower = pixels;
+      } else {
+        _upper = pixels;
+      }
+      final distance = (anchor.index - (firstIndex + lastIndex) / 2).abs();
+      final step =
+          extent * math.max(0.5, distance / (lastIndex - firstIndex + 1));
+      target = _lower != null && _upper != null
+          ? (_lower! + _upper!) / 2
+          : pixels + (forward ? step : -step);
+    }
+
+    target = math.max(position.minScrollExtent, target);
+    if (lastIndex == itemCount - 1) {
+      final end = before + sliver.geometry!.scrollExtent - extent;
+      target = math.min(target, math.max(position.minScrollExtent, end));
+    }
+    final correction = target - pixels;
+    if (!correction.isFinite || correction.abs() < 0.5) return null;
+    _layoutCorrections++;
+    return correction;
+  }
+
   void _jump(ScrollPosition position, double pixels) {
     final target = pixels.clamp(
       position.minScrollExtent,
@@ -172,12 +254,32 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
     }
     _anchor ??= _stable;
     _attempts = 0;
+    _layoutCorrections = 0;
     _lower = _upper = null;
+    _scheduleFinish();
+  }
+
+  void _scheduleFinish() {
     _finishResize?.cancel();
+    if (widget.isDividerDragging) return;
     _finishResize = Timer(const Duration(milliseconds: 240), () {
       _cancelResize();
       _schedule();
     });
+  }
+
+  @override
+  void didUpdateWidget(GalleryViewportCenter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isDividerDragging == oldWidget.isDividerDragging) return;
+    if (widget.isDividerDragging) {
+      _anchor ??= _stable;
+    }
+    _attempts = 0;
+    _layoutCorrections = 0;
+    _lower = _upper = null;
+    _scheduleFinish();
+    _schedule();
   }
 
   double? _oldHeight;
@@ -199,7 +301,8 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
     _schedule();
 
     // The midpoint is also useful before any gallery cards have been loaded.
-    if (_anchor == null &&
+    if (!widget.isDividerDragging &&
+        _anchor == null &&
         _stable == null &&
         _cards.isEmpty &&
         oldHeight != null &&
@@ -267,6 +370,67 @@ class _GalleryViewportScope extends InheritedWidget {
   @override
   bool updateShouldNotify(_GalleryViewportScope oldWidget) =>
       owner != oldWidget.owner;
+}
+
+/// Applies vertical anchor corrections during masonry layout, before paint.
+class GalleryViewportMasonry extends SingleChildRenderObjectWidget {
+  const GalleryViewportMasonry({
+    super.key,
+    required this.itemCount,
+    required this.galleryIdAt,
+    required Widget sliver,
+  }) : super(child: sliver);
+
+  final int itemCount;
+  final String? Function(int) galleryIdAt;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderGalleryViewportMasonry(
+        context.getInheritedWidgetOfExactType<_GalleryViewportScope>()?.owner,
+        itemCount,
+        galleryIdAt,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderGalleryViewportMasonry renderObject,
+  ) {
+    renderObject
+      ..itemCount = itemCount
+      ..galleryIdAt = galleryIdAt;
+  }
+}
+
+class _RenderGalleryViewportMasonry extends RenderProxySliver {
+  _RenderGalleryViewportMasonry(
+    this.viewport,
+    this.itemCount,
+    this.galleryIdAt,
+  );
+
+  final _GalleryViewportCenterState? viewport;
+  int itemCount;
+  String? Function(int) galleryIdAt;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final sliver = child;
+    if (sliver is! RenderSliverWaterfallFlow ||
+        geometry?.scrollOffsetCorrection != null) {
+      return;
+    }
+    final correction = viewport?._dragCorrection(
+      sliver,
+      itemCount,
+      galleryIdAt,
+    );
+    if (correction != null) {
+      geometry = SliverGeometry(scrollOffsetCorrection: correction);
+    }
+  }
 }
 
 class GalleryViewportCard extends SingleChildRenderObjectWidget {

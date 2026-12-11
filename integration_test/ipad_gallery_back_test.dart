@@ -83,6 +83,8 @@ import 'package:html/parser.dart' as html;
 import 'package:integration_test/integration_test.dart';
 import 'package:keframe/keframe.dart';
 
+import 'package:waterfall_flow/waterfall_flow.dart';
+
 import '../tool/fixtures/ios_mlkit_images.dart';
 
 const _profileId = 'ipad-gallery-back-fixture';
@@ -662,25 +664,28 @@ void main() {
         of: visible.first,
         matching: find.byType(GalleryViewportCenter),
       ).first;
-      final center = tester.getCenter(pane);
-      double distanceToCard(Element element) {
-        final rect = tester.getRect(cardFinder(element));
-        return (center - Offset(
-          center.dx.clamp(rect.left, rect.right),
-          center.dy.clamp(rect.top, rect.bottom),
-        )).distanceSquared;
+      GalleryViewportCard nearestCard(Offset center) {
+        double distanceToCard(Element element) {
+          final rect = tester.getRect(cardFinder(element));
+          return (center - Offset(
+            center.dx.clamp(rect.left, rect.right),
+            center.dy.clamp(rect.top, rect.bottom),
+          )).distanceSquared;
+        }
+
+        final centralCards = visible.evaluate().toList()
+          ..sort((a, b) {
+            final byDistance = distanceToCard(a).compareTo(distanceToCard(b));
+            return byDistance == 0
+                ? (a.widget as GalleryViewportCard).index.compareTo(
+                    (b.widget as GalleryViewportCard).index,
+                  )
+                : byDistance;
+          });
+        return centralCards.first.widget as GalleryViewportCard;
       }
 
-      final centralCards = visible.evaluate().toList()
-        ..sort((a, b) {
-          final byDistance = distanceToCard(a).compareTo(distanceToCard(b));
-          return byDistance == 0
-              ? (a.widget as GalleryViewportCard).index.compareTo(
-                  (b.widget as GalleryViewportCard).index,
-                )
-              : byDistance;
-        });
-      final originalGid = (centralCards.first.widget as GalleryViewportCard).gid;
+      final originalGid = nearestCard(tester.getCenter(pane)).gid;
       final restored = find.byWidgetPredicate(
         (widget) => widget is GalleryViewportCard && widget.gid == originalGid,
       ).hitTestable();
@@ -713,6 +718,82 @@ void main() {
       }
       expect(tester.takeException(), isNull);
       debugPrint('LARGE_WATERFALL_ROTATION: first frame and gallery retention passed');
+      settings.tabletLayoutType = TabletLayout.automatic;
+      tester.view.physicalSize = const Size(1120, 760) * tester.view.devicePixelRatio;
+      Get.find<LayoutServices>().sideProportion = 0;
+      await settleNavigation();
+      final handle = find.byKey(ResizableSplitView.handleKey);
+      expect(handle, findsOneWidget);
+      final splitPosition = Scrollable.of(
+        visible.evaluate().first,
+        axis: Axis.vertical,
+      ).position;
+      splitPosition.jumpTo(1600);
+      await settleNavigation();
+      final activeSliver = find.ancestor(
+        of: visible.first,
+        matching: find.byType(SliverWaterfallFlow),
+      ).first;
+      int columnCount() {
+        final sliver = tester.renderObject<RenderSliverWaterfallFlow>(
+          activeSliver,
+        );
+        return sliver.gridDelegate.getCrossAxisCount(sliver.constraints);
+      }
+
+      final splitPane = find.ancestor(
+        of: visible.first,
+        matching: find.byType(GalleryViewportCenter),
+      ).first;
+      final paneCenter = tester.getCenter(splitPane);
+      final dragGid = nearestCard(paneCenter).gid;
+      final dragCard = find.byWidgetPredicate(
+        (widget) => widget is GalleryViewportCard && widget.gid == dragGid,
+      );
+      final initialRect = tester.getRect(dragCard);
+      final anchorY = paneCenter.dy.clamp(initialRect.top, initialRect.bottom);
+      final fraction = (anchorY - initialRect.top) / initialRect.height;
+
+      void expectAnchor() {
+        expect(dragCard.hitTestable(), findsOneWidget);
+        final rect = tester.getRect(dragCard);
+        expect(
+          rect.top + rect.height * fraction,
+          closeTo(anchorY, 1.0),
+          reason: 'the retained card is aligned in the frame that reflows',
+        );
+      }
+
+      final startingColumns = columnCount();
+      final startX = tester.getCenter(handle).dx;
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      for (var frame = 0; frame < 6; frame++) {
+        await gesture.moveBy(const Offset(30, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+        expectAnchor();
+      }
+      final widerColumns = columnCount();
+      expect(widerColumns, greaterThan(startingColumns));
+      expect(tester.getCenter(handle).dx, greaterThan(startX + 150));
+      final widerOffset = splitPosition.pixels;
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(columnCount(), widerColumns);
+      expect(splitPosition.pixels, closeTo(widerOffset, 0.5));
+      expectAnchor();
+
+      for (var frame = 0; frame < 6; frame++) {
+        await gesture.moveBy(const Offset(-30, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+        expectAnchor();
+      }
+      expect(columnCount(), startingColumns);
+      final offsetBeforeRelease = splitPosition.pixels;
+      await gesture.up();
+      await settleNavigation();
+      expect(splitPosition.pixels, closeTo(offsetBeforeRelease, 1.0));
+      expectAnchor();
+      expect(tester.takeException(), isNull);
+      debugPrint('LARGE_WATERFALL_DIVIDER: live reflow in both directions; anchor holds before paint');
       return;
     }
 

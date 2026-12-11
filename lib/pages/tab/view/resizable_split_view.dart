@@ -23,7 +23,12 @@ class ResizableSplitView extends StatefulWidget {
   static const handleKey = ValueKey('split-view-handle');
 
   static bool isSplitOf(BuildContext context, {bool fallback = true}) =>
-      context.dependOnInheritedWidgetOfExactType<_SplitMode>()?.split ?? fallback;
+      context.dependOnInheritedWidgetOfExactType<_SplitMode>()?.split ??
+      fallback;
+
+  static bool isDividerDraggedOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_SplitMode>()?.dragging ??
+      false;
 
   final double proportion;
   final ValueChanged<double> onProportionChanged;
@@ -52,7 +57,11 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
         final minimumLeft = isIPad
             ? ResizableSplitView.minimumIPadLeftWidth
             : ResizableSplitView._minimumPaneWidth;
-        final travel = width - minimumLeft - ResizableSplitView._minimumPaneWidth - dividerWidth;
+        final travel =
+            width -
+            minimumLeft -
+            ResizableSplitView._minimumPaneWidth -
+            dividerWidth;
         final proportion = widget.proportion.isNaN
             ? 0.0
             : widget.proportion.clamp(0.0, 1.0);
@@ -66,6 +75,7 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
 
         return _SplitMode(
           split: widget.split,
+          dragging: widget.split && _pressed,
           child: Stack(
             children: [
               Positioned(
@@ -195,10 +205,16 @@ class _ResizableSplitViewState extends State<ResizableSplitView> {
 }
 
 class _SplitMode extends InheritedWidget {
-  const _SplitMode({required this.split, required super.child});
+  const _SplitMode({
+    required this.split,
+    required this.dragging,
+    required super.child,
+  });
 
   final bool split;
+  final bool dragging;
 
   @override
-  bool updateShouldNotify(_SplitMode oldWidget) => oldWidget.split != split;
+  bool updateShouldNotify(_SplitMode oldWidget) =>
+      oldWidget.split != split || oldWidget.dragging != dragging;
 }

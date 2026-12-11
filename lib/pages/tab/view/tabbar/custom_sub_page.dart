@@ -1,3 +1,4 @@
+import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/pages/item/controller/galleryitem_controller.dart';
 import 'package:eros_fe/pages/tab/controller/group/custom_sublist_controller.dart';
@@ -11,13 +12,10 @@ import '../constants.dart';
 import '../gallery_base.dart';
 import '../list/gallery_viewport_center.dart';
 import '../list/tab_base.dart';
+import '../resizable_split_view.dart';
 
 class SubListView<T extends CustomSubListController> extends StatefulWidget {
-  const SubListView({
-    super.key,
-    required this.profileUuid,
-    this.pinned = true,
-  });
+  const SubListView({super.key, required this.profileUuid, this.pinned = true});
 
   final String profileUuid;
   final bool pinned;
@@ -27,7 +25,8 @@ class SubListView<T extends CustomSubListController> extends StatefulWidget {
 }
 
 class _SubListViewState<T extends CustomSubListController>
-    extends State<SubListView> with AutomaticKeepAliveClientMixin {
+    extends State<SubListView>
+    with AutomaticKeepAliveClientMixin {
   late final CustomSubListController subController;
   final CustomTabbarController controller = Get.find();
   final EhTabController ehTabController = EhTabController();
@@ -58,44 +57,57 @@ class _SubListViewState<T extends CustomSubListController>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return GalleryViewportCenter(
-      child: CustomScrollView(
-        cacheExtent: kTabViewCacheExtent,
-        physics:
-            const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        slivers: [
-          SliverSafeArea(
-            top: widget.pinned,
-            bottom: false,
-            sliver: _buildRefresh(context),
-          ),
-          SliverSafeArea(
-            top: false,
-            bottom: false,
-            sliver: GalleryCardTitleScope(child: _buildListView()),
-          ),
-          Obx(() {
-            return SliverSafeArea(
-              sliver: EndIndicator(
-                pageState: subController.pageState,
-                onRetry: subController.retryPageLoad,
-              ),
-            );
-          }),
-        ],
+    final dragging = ResizableSplitView.isDividerDraggedOf(context);
+    final scrollView = CustomScrollView(
+      cacheExtent: kTabViewCacheExtent,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
       ),
+      slivers: [
+        SliverSafeArea(
+          top: widget.pinned,
+          bottom: false,
+          sliver: _buildRefresh(context),
+        ),
+        SliverSafeArea(
+          top: false,
+          bottom: false,
+          sliver: GalleryCardTitleScope(child: _buildListView()),
+        ),
+        Obx(() {
+          return SliverSafeArea(
+            sliver: EndIndicator(
+              pageState: subController.pageState,
+              onRetry: subController.retryPageLoad,
+            ),
+          );
+        }),
+      ],
     );
+    return Obx(() {
+      final mode = subController.listModeObs.value;
+      final effectiveMode = mode == ListModeEnum.global
+          ? Get.find<EhSettingService>().listMode.value
+          : mode;
+      return GalleryViewportCenter(
+        isDividerDragging:
+            dragging && effectiveMode == ListModeEnum.waterfallLarge,
+        child: scrollView,
+      );
+    });
   }
 
   Widget _buildRefresh(BuildContext context) {
     return SliverPadding(
-        padding: widget.pinned
-            ? EdgeInsets.only(top: groupHeaderMaxHeight)
-            : EdgeInsets.only(
-                top: context.mediaQueryPadding.top + groupTabBarHeight),
-        sliver: EhCupertinoSliverRefreshControl(
-          onRefresh: subController.onRefresh,
-        ));
+      padding: widget.pinned
+          ? EdgeInsets.only(top: groupHeaderMaxHeight)
+          : EdgeInsets.only(
+              top: context.mediaQueryPadding.top + groupTabBarHeight,
+            ),
+      sliver: EhCupertinoSliverRefreshControl(
+        onRefresh: subController.onRefresh,
+      ),
+    );
   }
 
   Widget _buildListView() {
@@ -111,9 +123,7 @@ class _SubListViewState<T extends CustomSubListController>
             child: Container(
               alignment: Alignment.center,
               padding: const EdgeInsets.only(bottom: 50),
-              child: const CupertinoActivityIndicator(
-                radius: 14.0,
-              ),
+              child: const CupertinoActivityIndicator(radius: 14.0),
             ),
           );
         }
@@ -150,10 +160,13 @@ class _SubListViewState<T extends CustomSubListController>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                FaIcon(FontAwesomeIcons.hippo,
+                FaIcon(
+                  FontAwesomeIcons.hippo,
                   size: 100,
                   color: CupertinoDynamicColor.resolve(
-                      CupertinoColors.systemGrey, context),
+                    CupertinoColors.systemGrey,
+                    context,
+                  ),
                 ),
                 Text(''),
               ],
