@@ -1,19 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:collection/collection.dart';
-import 'package:cookie_jar/cookie_jar.dart';
 import 'package:cupertino_http/cupertino_http.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
-import 'package:dio_cookie_manager/dio_cookie_manager.dart';
-import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/dns_service.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/const/const.dart';
 import 'package:eros_fe/network/app_dio/proxy.dart';
-import 'package:eros_fe/network/dio_interceptor/domain_fronting/domain_fronting.dart';
 import 'package:eros_fe/network/dio_interceptor/eh_cookie_interceptor/eh_cookie_interceptor.dart';
 import 'package:eros_fe/network/dio_interceptor/rate_limit/rate_limit_interceptor.dart';
 import 'package:eros_fe/network/dio_interceptor/rate_limit/token_bucket_interceptor.dart';
@@ -22,6 +17,7 @@ import 'package:get/get.dart' hide Response;
 import 'package:native_dio_adapter/native_dio_adapter.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 
+import '../../models/index.dart';
 import '../api.dart';
 import 'http_config.dart';
 
@@ -43,7 +39,7 @@ extension SavePathExt on String {
 }
 
 class AppDio with DioMixin implements Dio {
-  AppDio({BaseOptions? options, DioHttpConfig? dioConfig}) {
+  AppDio({BaseOptions? options, DioHttpConfig? dioConfig, User? loginCandidate}) {
     options ??= BaseOptions(
       baseUrl: dioConfig?.baseUrl ?? '',
       contentType: dioConfig?.contentType ?? Headers.formUrlEncodedContentType,
@@ -64,14 +60,13 @@ class AppDio with DioMixin implements Dio {
     );
     this.options = options;
 
-    logger.t('dioConfig ${dioConfig?.toString()}');
-
     httpClientAdapter = Get.find<EhSettingService>().nativeHttpClientAdapter
         ? NativeAdapter(
             createCupertinoConfiguration: () {
               // Dio controls which requests may reuse cached responses.
               final configuration =
                   URLSessionConfiguration.defaultSessionConfiguration()
+                    ..httpShouldSetCookies = false
                     ..cache = null;
               if (this.options.receiveTimeout case final timeout?) {
                 configuration.timeoutIntervalForRequest = timeout;
@@ -81,22 +76,16 @@ class AppDio with DioMixin implements Dio {
           )
         : AppHttpAdapter(
             proxy: dioConfig?.proxy ?? '',
-            skipCertificate: dioConfig?.domainFronting,
+            resolve: dioConfig?.domainFronting == true
+                ? Get.find<DnsService>().getHost : null,
           );
-    // httpClientAdapter = AppHttpAdapter(
-    //   proxy: dioConfig?.proxy ?? '',
-    //   skipCertificate: dioConfig?.domainFronting,
-    // );
-
-    interceptors.add(DioCacheInterceptor(options: Api.cacheOption));
-
-    // Cookie管理
-    if (dioConfig?.cookiesPath?.isNotEmpty ?? false) {
-      interceptors.add(CookieManager(
-          PersistCookieJar(storage: FileStorage(dioConfig!.cookiesPath))));
+    final session = EhCookieInterceptor(this,
+        candidate: loginCandidate,
+        preferences: dioConfig?.cookiesPath?.isNotEmpty ?? false);
+    interceptors.add(session);
+    if (loginCandidate == null) {
+      interceptors.add(DioCacheInterceptor(options: Api.cacheOption));
     }
-
-    interceptors.add(EhCookieInterceptor());
 
     // 限频 普通
     interceptors.add(RateLimitInterceptor(
@@ -169,9 +158,10 @@ class AppDio with DioMixin implements Dio {
     // }
 
     interceptors.add(PrettyDioLogger(
-      requestHeader: true,
-      requestBody: true,
-      responseHeader: true,
+      requestHeader: false,
+      requestBody: false,
+      responseHeader: false,
+      error: false,
       responseBody: false,
       maxWidth: 120,
       // logPrint: kDebugMode ? loggerSimple.d : loggerSimpleOnlyFile.d,
@@ -192,35 +182,10 @@ class AppDio with DioMixin implements Dio {
     // ));
 
     if (dioConfig?.interceptors?.isNotEmpty ?? false) {
-      interceptors.addAll(interceptors);
+      interceptors.addAll(dioConfig!.interceptors!);
     }
-
-    if (dioConfig?.domainFronting ?? false) {
-      final DnsService dnsServices = Get.find();
-      final bool enableDoH = dnsServices.enableDoH;
-
-      final customHosts = dnsServices.hostMapMerge;
-
-      final domainFronting = DomainFronting(
-        hosts: customHosts,
-        dnsLookup: dnsServices.getHost,
-      );
-
-      // 允许证书错误的地址/ip
-      final hostWhiteList = customHosts.values.flattened.toSet();
-
-      // (httpClientAdapter as HttpProxyAdapter)
-      //     .addOnHttpClientCreate((client) {
-      //   client.badCertificateCallback =
-      //       (X509Certificate cert, String host, int port) {
-      //     // return hostWhiteList.contains(host);
-      //     return true;
-      //   };
-      // });
-
-      // 在其他插件添加完毕后再添加，以确保执行顺序正确
-      domainFronting.bind(interceptors);
-    }
+    // The rate limiters can queue a request across an account change.
+    interceptors.add(InterceptorsWrapper(onRequest: session.beforeDispatch));
   }
 
   /// DioMixin 没有实现下载

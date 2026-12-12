@@ -1,13 +1,10 @@
 import 'dart:io';
 
 import 'package:collection/collection.dart';
-import 'package:cookie_jar/cookie_jar.dart';
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/const/storages.dart';
 import 'package:eros_fe/index.dart';
-import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/network/app_dio/http_config.dart';
 import 'package:eros_fe/store/db/isar_helper.dart';
 import 'package:eros_fe/store/hive/hive.dart';
@@ -87,10 +84,6 @@ class Global {
   static Profile profile = kDefProfile.copyWith(ehConfig: kDefEhConfig);
 
   static List<GalleryCache> galleryCaches = <GalleryCache>[];
-
-  static late CookieManager cookieManager;
-
-  static late PersistCookieJar cookieJar;
 
   // static HttpProxy httpProxy = HttpProxy('localhost', '$kProxyPort');
   // static DFHttpOverrides dfHttpOverrides = DFHttpOverrides();
@@ -193,9 +186,6 @@ class Global {
     await isarHelper.initIsar();
 
     _profileInit();
-
-    cookieManager = CookieManager(await Api.cookieJar);
-    cookieJar = await Api.cookieJar;
 
     // 读取设备第一次打开
     isFirstOpen =

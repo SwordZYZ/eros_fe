@@ -49,7 +49,6 @@ class ThumbImageClipper extends StatelessWidget {
   /// 监听图片加载
   Future<ui.Image> _loadPreviewImge(String imgUrl) async {
     final Map<String, String> _httpHeaders = {
-      'Cookie': Global.profile.user.cookie,
       'host': Uri.parse(imgUrl).host,
     };
 

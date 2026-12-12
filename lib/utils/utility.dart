@@ -3,9 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:cookie_jar/cookie_jar.dart';
 import 'package:eros_fe/component/exception/error.dart';
-import 'package:eros_fe/network/api.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -669,45 +667,6 @@ class WidgetUtil {
     final Offset offset = renderBox?.localToGlobal(Offset.zero) ?? Offset.zero;
     return Rect.fromLTWH(offset.dx, offset.dy, renderBox?.size.width ?? 0.0,
         renderBox?.size.height ?? 0.0);
-  }
-}
-
-class CookieUtil {
-  static Future<void> resetExCookieFromEh() async {
-    final PersistCookieJar cookieJar = await Api.cookieJar;
-    final List<Cookie> cookiesEh =
-        await cookieJar.loadForRequest(Uri.parse(EHConst.EH_BASE_URL));
-    final Cookie _memberId = Cookie.fromSetCookieValue(cookiesEh
-        .firstWhere((Cookie cookie) => cookie.name == 'ipb_member_id')
-        .toString()
-        .replaceAll('.e-hentai.org', '.exhentai.org'));
-    final Cookie _passHash = Cookie.fromSetCookieValue(cookiesEh
-        .firstWhere((Cookie cookie) => cookie.name == 'ipb_pass_hash')
-        .toString()
-        .replaceAll('.e-hentai.org', '.exhentai.org'));
-
-    cookieJar.delete(Uri.parse(EHConst.EX_BASE_URL));
-    cookieJar.saveFromResponse(
-        Uri.parse(EHConst.EX_BASE_URL), <Cookie>[_memberId, _passHash]);
-
-    logger.d('cookiesEh\n' + cookiesEh.join('\n'));
-  }
-
-  static Future<void> fixEhCookie() async {
-    final PersistCookieJar cookieJar = await Api.cookieJar;
-    final List<Cookie> cookiesEh =
-        await cookieJar.loadForRequest(Uri.parse(EHConst.EH_BASE_URL));
-    final Cookie _memberId = cookiesEh
-        .firstWhere((Cookie cookie) => cookie.name == 'ipb_member_id')
-      ..domain = '.e-hentai.org';
-    final Cookie _passHash = cookiesEh
-        .firstWhere((Cookie cookie) => cookie.name == 'ipb_pass_hash')
-      ..domain = '.e-hentai.org';
-
-    cookieJar.saveFromResponse(
-        Uri.parse(EHConst.EH_BASE_URL), <Cookie>[_memberId, _passHash]);
-
-    logger.d('cookiesEh\n' + cookiesEh.join('\n'));
   }
 }
 

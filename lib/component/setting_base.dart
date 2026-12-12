@@ -1,3 +1,4 @@
+import 'package:eros_fe/network/request.dart' show getExIgneous;
 import 'dart:io';
 
 import 'package:eros_fe/common/controller/user_controller.dart';
@@ -910,7 +911,6 @@ Future<void> showUserCookie() async {
 
   final String cookieString =
       cookies.map((e) => '${e.name}=${e.value}').join('\n');
-  logger.d('$cookieString ');
 
   return showCupertinoDialog<void>(
     context: Get.context!,
@@ -970,9 +970,10 @@ Future<void> showUserCookie() async {
           ),
           CupertinoDialogAction(
             child: Text(L10n.of(context).refresh_igneous),
-            onPressed: () {
+            onPressed: () async {
               Get.back();
-              userController.removeIgneous();
+              await userController.removeIgneous();
+              if (!await getExIgneous()) showToast('EX session refresh failed');
             },
           ),
         ],

@@ -8,16 +8,30 @@ import 'package:system_network_proxy/system_network_proxy.dart';
 import 'package:system_proxy/system_proxy.dart';
 
 class HttpProxyAdapter extends IOHttpClientAdapter {
-  HttpProxyAdapter({required this.proxy, bool? skipCertificate}) {
+  HttpProxyAdapter({required this.proxy, String Function(String)? resolve}) {
     createHttpClient = () {
-      final client = createProxyHttpClient();
+      final client = createProxyHttpClient()..badCertificateCallback = null;
       if (proxy.isNotEmpty) {
         // logger.d('set proxy $proxy');
         client.findProxy = (url) => proxy;
       }
-      if (proxy != 'DIRECT' || (skipCertificate ?? false)) {
-        client.badCertificateCallback =
-            (X509Certificate cert, String host, int port) => true;
+      // Resolve the socket address without changing the TLS server name.
+      if (resolve != null && (proxy.isEmpty || proxy == 'DIRECT')) {
+        client.connectionFactory = (uri, proxyHost, proxyPort) async {
+          if (proxyHost != null) {
+            // The proxy client establishes TLS after CONNECT.
+            return Socket.startConnect(proxyHost, proxyPort!);
+          }
+          final task = await Socket.startConnect(resolve(uri.host), uri.port);
+          if (uri.scheme != 'https') return task;
+          // The custom factory owns the TLS handshake for direct connections.
+          return ConnectionTask.fromSocket(
+            task.socket.then(
+              (socket) => SecureSocket.secure(socket, host: uri.host),
+            ),
+            task.cancel,
+          );
+        };
       }
       return client;
     };

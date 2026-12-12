@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
 import 'package:eros_fe/common/controller/advance_search_controller.dart';
+import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/common/parser/eh_parser.dart';
 import 'package:eros_fe/component/exception/error.dart';
 import 'package:eros_fe/index.dart';
+import 'package:eros_fe/network/dio_interceptor/eh_cookie_interceptor/eh_cookie_interceptor.dart';
+import 'package:eros_fe/network/session_cookies.dart';
 import 'package:eros_fe/pages/gallery/controller/archiver_controller.dart';
 import 'package:eros_fe/pages/gallery/controller/torrent_controller.dart';
 import 'package:eros_fe/pages/tab/fetch_list.dart';
@@ -205,39 +207,13 @@ Future<GalleryList?> getGallery({
   );
 }
 
-Future<void> cleanCookie(String name) async {
-  final PersistCookieJar cookieJar = await Api.cookieJar;
-  final List<Cookie> cookies =
-      await cookieJar.loadForRequest(Uri.parse(Api.getBaseUrl()));
-  cookies.removeWhere((element) => element.name == name);
-  logger.d('after remove: \n${cookies.join('\n')}');
-  await cookieJar.delete(Uri.parse(Api.getBaseUrl()));
-  await cookieJar.saveFromResponse(Uri.parse(Api.getBaseUrl()), cookies);
-  logger.d('showCookie: \n${cookies.join('\n')}');
+Future<void> setProfileCookie(String value) {
+  final controller = Get.find<UserController>();
+  return controller.writeProfileCookie(Uri.parse(Api.getBaseUrl()), value, controller.generation);
 }
 
-Future<void> setCookie(String name, String value) async {
-  final PersistCookieJar cookieJar = await Api.cookieJar;
-  final List<Cookie> cookies =
-      await cookieJar.loadForRequest(Uri.parse(Api.getBaseUrl()));
-  final _cookie = cookies.firstWhereOrNull((element) => element.name == name);
-  if (_cookie != null) {
-    _cookie.value = value;
-  } else {
-    cookies.add(Cookie(name, value));
-  }
-  // logger.d('after remove: \n${cookies.join('\n')}');
-  // await cookieJar.delete(Uri.parse(Api.getBaseUrl()));
-  // await cookieJar.saveFromResponse(Uri.parse(Api.getBaseUrl()), cookies);
-}
-
-Future<String?> getCookieValue(String name) async {
-  final PersistCookieJar cookieJar = await Api.cookieJar;
-  final List<Cookie> cookies =
-      await cookieJar.loadForRequest(Uri.parse(Api.getBaseUrl()));
-  final _cookie = cookies.firstWhereOrNull((element) => element.name == name);
-  return _cookie?.value;
-}
+Future<String?> getProfileCookie() =>
+    Get.find<UserController>().readProfileCookie(Uri.parse(Api.getBaseUrl()));
 
 Future<GalleryProvider?> getGalleryDetail({
   required String url,
@@ -681,7 +657,6 @@ Future<EhSettings?> postEhProfile({
 
 Future<EhSettings?> changeEhProfile(String profileSet,
     {bool refresh = true}) async {
-  // await cleanCookie('sp');
   return await postEhProfile(
     profileSet: profileSet,
     action: '',
@@ -691,7 +666,6 @@ Future<EhSettings?> changeEhProfile(String profileSet,
 
 Future<EhSettings?> deleteEhProfile(String profileSet,
     {bool refresh = true}) async {
-  // await cleanCookie('sp');
   return await postEhProfile(
     profileSet: profileSet,
     action: 'delete',
@@ -700,7 +674,6 @@ Future<EhSettings?> deleteEhProfile(String profileSet,
 }
 
 Future<EhSettings?> createEhProfile(String name, {bool refresh = true}) async {
-  // await cleanCookie('sp');
   return await postEhProfile(
     action: 'create',
     name: name,
@@ -828,6 +801,29 @@ Future<void> ehDownload({
   }
 }
 
+/// Verify against a private, uncached page before replacing the active session.
+Future<User?> verifyLogin(User candidate) async {
+  if (!SessionCookies.valid(candidate)) return null;
+  final client = AppDio(dioConfig: globalDioConfig, loginCandidate: candidate);
+  try {
+    final response = await client.get<String>(
+      'https://e-hentai.org/mytags',
+      options: Options(responseType: ResponseType.plain, followRedirects: false),
+    );
+    if (response.statusCode != 200 || response.redirects.isNotEmpty ||
+        parseMyTagsUserId(response.data ?? '') != candidate.memberId) {
+      return null;
+    }
+    final values = SessionCookies.parse(
+      response.realUri, response.headers['set-cookie'],
+    );
+    if (!SessionCookies.matches(candidate, values)) return null;
+    return SessionCookies.update(candidate, response.realUri, values);
+  } finally {
+    client.close();
+  }
+}
+
 Future<User?> userLogin(String username, String passwd) async {
   const String url = 'https://forums.e-hentai.org/index.php';
 
@@ -846,7 +842,9 @@ Future<User?> userLogin(String username, String passwd) async {
     queryParameters: {'act': 'Login', 'CODE': '01'},
     data: formData,
     httpTransformer: UserLoginTransformer(),
-    options: getCacheOptions(refresh: true)
+    options: Options(extra: {EhCookieInterceptor.passwordLogin: true},
+        headers: {}, followRedirects: false,
+        validateStatus: (status) => status == 200 || status == 302)
       ..headers?['referer'] =
           'https://forums.e-hentai.org/index.php?act=Login&CODE=00',
   );
@@ -1004,15 +1002,20 @@ Future<Map> getGithubApi(String url) async {
 }
 
 /// 获取里站cookie
-Future<void> getExIgneous() async {
+Future<bool> getExIgneous() async {
+  final session = Get.find<UserController>();
+  final generation = session.generation;
+  if (!session.isLogin) return false;
   const String url = '${EHConst.EX_BASE_URL}/uconfig.php';
   DioHttpClient dioHttpClient = DioHttpClient(dioConfig: globalDioConfig);
-  DioHttpResponse httpResponse = await dioHttpClient.get(
-    url,
-    options: getCacheOptions(refresh: true),
-  );
-  if (!httpResponse.ok) {
-    throw httpResponse.error ?? HttpException('getExIgneous error');
+  try {
+    final result = await dioHttpClient.get(url,
+        options: Api.cacheOption.copyWith(policy: CachePolicy.noCache,
+            hitCacheOnErrorExcept: const Nullable<List<int>>(null)).toOptions());
+    return result.ok && generation == session.generation &&
+        SessionCookies.usable(session.user.value.igneous);
+  } catch (_) {
+    return false;
   }
 }
 

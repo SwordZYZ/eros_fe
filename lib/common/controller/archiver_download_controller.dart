@@ -355,10 +355,6 @@ class ArchiverDownloadController extends GetxController {
     String savePath, {
     String? fileName,
   }) async {
-    final Map<String, String> httpHeaders = {
-      'Cookie': Global.profile.user.cookie,
-    };
-
     if (savePath.isContentUri) {
       savePath = getTempFilePath(savePath, fileName ?? '');
       logger.d('savePath $savePath');
@@ -370,7 +366,6 @@ class ArchiverDownloadController extends GetxController {
       fileName: fileName,
       showNotification: false,
       openFileFromNotification: false,
-      headers: httpHeaders,
     );
   }
 

@@ -39,8 +39,7 @@ class ImageBlockController extends GetxController {
       imageFile = await getCachedImageFile(imageUrl);
     }
 
-    imageFile ??= await imageCacheManager().getSingleFile(imageUrl,
-        headers: {'cookie': Global.profile.user.cookie});
+    imageFile ??= await imageCacheManager().getSingleFile(imageUrl);
 
     final data = imageFile.readAsBytesSync();
     final image = phash.getValidImage(data);
@@ -137,8 +136,7 @@ class ImageBlockController extends GetxController {
       imageFile = await getCachedImageFile(imageUrl);
     }
 
-    imageFile ??= await imageCacheManager().getSingleFile(imageUrl,
-        headers: {'cookie': Global.profile.user.cookie});
+    imageFile ??= await imageCacheManager().getSingleFile(imageUrl);
 
     final path = imageFile.path;
 

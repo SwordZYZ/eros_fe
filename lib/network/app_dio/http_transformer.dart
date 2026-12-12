@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:enum_to_string/enum_to_string.dart';
@@ -9,6 +8,7 @@ import 'package:eros_fe/index.dart';
 import 'package:flutter/foundation.dart';
 
 import '../request.dart';
+import '../session_cookies.dart';
 import 'exception.dart';
 import 'http_response.dart';
 
@@ -344,37 +344,12 @@ class UserLoginTransformer extends HttpTransformer {
 
   @override
   FutureOr<DioHttpResponse<User>> parse(Response<dynamic> response) async {
-    final List<String> setcookie = response.headers['set-cookie'] ?? [];
-    logger.d('setcookie: $setcookie');
-
-    late final List<Cookie> _cookies;
-    if (setcookie.length > 1) {
-      _cookies =
-          setcookie.map((str) => Cookie.fromSetCookieValue(str)).toList();
-    } else {
-      final List<String> _setcookie = setcookie[0]
-          .split(RegExp(r'[,;]'))
-          .where((element) => element.contains('='))
-          .toList();
-      _cookies =
-          _setcookie.map((str) => Cookie.fromSetCookieValue(str)).toList();
-    }
-    logger.d('_cookies: $_cookies');
-
-    final cookieStr =
-        _cookies.map((cookie) => '${cookie.name}=${cookie.value}').join('; ');
-
-    logger.d('cookieStr: $cookieStr');
-
-    final Map<String, String> cookieMap = <String, String>{};
-    for (final Cookie cookie in _cookies) {
-      cookieMap[cookie.name] = cookie.value;
-    }
-
+    final cookieMap = SessionCookies.parse(
+      response.realUri, response.headers['set-cookie'],
+    );
     final User user = kDefUser.copyWith(
       memberId: cookieMap['ipb_member_id']?.oN,
       passHash: cookieMap['ipb_pass_hash']?.oN,
-      igneous: cookieMap['igneous']?.oN,
       hathPerks: cookieMap['hath_perks']?.oN,
       sk: cookieMap['sk']?.oN,
     );
@@ -392,8 +367,6 @@ class UserInfoPageTransformer extends HttpTransformer {
   FutureOr<DioHttpResponse<User>> parse(Response<dynamic> response) async {
     final html = response.data as String;
     final User user = await compute(parseUserProfile, html);
-
-    logger.t('UserInfoPageTransformer user ${user.toJson()}');
 
     return DioHttpResponse<User>.success(user);
   }

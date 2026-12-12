@@ -1,36 +1,34 @@
-import 'dart:io' as io;
-
-import 'package:eros_fe/common/global.dart';
-import 'package:eros_fe/extension.dart';
+import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/network/api.dart';
-import 'package:eros_fe/utils/logger.dart';
+import 'package:eros_fe/network/session_cookies.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
 
 class WebSettingController extends GetxController {
-  final CookieManager _cookieManager = CookieManager.instance();
-
+  final UserController session = Get.find();
+  late final int generation = session.generation;
   late Future<void> setcookieFuture;
-
-  Future<void> _setCookie() async {
-    logger.d('_setCookie');
-    // final List<io.Cookie>? cookies =
-    //     await Global.cookieJar.loadForRequest(Uri.parse(Api.getBaseUrl()));
-
-    _cookieManager.deleteAllCookies();
-
-    for (final io.Cookie cookie in Global.profile.user.cookies) {
-      logger.t('name:${cookie.name} value:${cookie.value}');
-      _cookieManager.setCookie(
-          url: WebUri(Api.getBaseUrl()),
-          name: cookie.name,
-          value: cookie.value);
-    }
-  }
 
   @override
   void onInit() {
     super.onInit();
-    setcookieFuture = _setCookie();
+    final uri = WebUri(Api.getBaseUrl());
+    final expected = generation;
+    setcookieFuture = session.sessionLock.synchronized(() async {
+      if (expected != session.generation) return;
+      final manager = CookieManager.instance();
+      await manager.deleteAllCookies();
+      final cookies = SessionCookies.forUri(uri, session.user.value);
+      for (final entry in cookies.entries) {
+        final saved = await manager.setCookie(
+          url: uri,
+          name: entry.key,
+          value: entry.value,
+          isSecure: true,
+          isHttpOnly: true,
+        );
+        if (!saved) throw StateError('Web session setup failed');
+      }
+    });
   }
 }

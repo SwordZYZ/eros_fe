@@ -27,7 +27,6 @@ class PHashHelper {
 
     imageFile ??= await imageCacheManager().getSingleFile(
       imageUrl,
-      headers: {'cookie': Global.profile.user.cookie},
     );
 
     final filePath = imageFile.path;
@@ -81,7 +80,6 @@ Future<BigInt> calculatePHashWithUrlRect(
 
   imageFile ??= await imageCacheManager().getSingleFile(
     imageUrl,
-    headers: {'cookie': Global.profile.user.cookie},
   );
   final data = await imageFile.readAsBytes();
 

@@ -45,7 +45,10 @@ class ListViewEhSetting extends StatelessWidget {
     _ehSettingService.isSiteEx(newValue);
     Global.forceRefreshUconfig = true;
     if (newValue) {
-      getExIgneous();
+      if (!await getExIgneous()) {
+        logger.w('EX session refresh failed');
+      }
+      if (!_ehSettingService.isSiteEx.value || !userController.isLogin) return;
     }
     Api.selEhProfile();
     loginController.asyncGetUserInfo();

@@ -1,14 +1,10 @@
-import 'dart:io' as io;
-
-import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/extension.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/network/api.dart';
+import 'package:eros_fe/network/session_cookies.dart';
 import 'package:eros_fe/pages/setting/controller/web_setting_controller.dart';
-import 'package:eros_fe/utils/logger.dart';
-import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
+import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -29,13 +25,7 @@ class InWebMySetting extends StatelessWidget {
 
     final baseUrl = Api.getBaseUrl();
 
-    final Map<String, String> httpHeaders = {
-      'Cookie': Global.profile.user.cookie,
-      // 'host': Uri.parse(baseUrl).host,
-    };
-
-    logger.d('httpHeaders: $httpHeaders');
-
+    final settings = Get.put(WebSettingController());
     final EhPageScaffold cpf = EhPageScaffold.menu(
       navigationBar: CupertinoNavigationBar(
         padding: const EdgeInsetsDirectional.only(end: 6),
@@ -73,66 +63,48 @@ class InWebMySetting extends StatelessWidget {
             url: WebUri(
               '$baseUrl/uconfig.php',
             ),
-            headers: httpHeaders,
           ),
           initialSettings: inAppWebViewSettings,
           onWebViewCreated: (InAppWebViewController controller) {
             inAppWebViewController = controller;
           },
           shouldOverrideUrlLoading: (controller, navigationAction) async {
-            final uri = navigationAction.request.url!;
+            final uri = navigationAction.request.url;
 
-            logger.d('to $uri');
-            if (uri.host != Api.getBaseHost()) {
-              logger.d('阻止打开 $uri');
+            if (uri == null || !SessionCookies.trusted(uri) || uri.origin != baseUrl) {
               return NavigationActionPolicy.CANCEL;
             }
 
             if (uri.path != '/uconfig.php' && kReleaseMode) {
-              logger.e('阻止打开 $uri');
               return NavigationActionPolicy.CANCEL;
             }
 
             return NavigationActionPolicy.ALLOW;
           },
           onLoadStop: (InAppWebViewController controller, Uri? url) async {
-            logger.d('Page Finished loading: $url');
-            if (url == null) {
-              return;
+            if (url == null || !SessionCookies.trusted(url) || url.origin != baseUrl) return;
+            final cookies = await cookieManager.getCookies(url: WebUri.uri(url));
+            final sp = cookies.firstWhereOrNull((c) => c.name == 'sp')?.value?.toString() ?? '';
+            if (settings.generation != settings.session.generation) return;
+            await settings.session.writeProfileCookie(url, sp, settings.generation);
+            if (settings.generation == settings.session.generation) {
+              ehSettingService.selectProfile = sp;
             }
-
-            // 写入cookie到dio
-            final cookies =
-                await cookieManager.getCookies(url: WebUri.uri(url));
-
-            final ioCookies = cookies
-                .map((e) => io.Cookie(e.name, e.value as String)
-                  ..domain = e.domain
-                  ..path = e.path
-                  ..httpOnly = e.isHttpOnly ?? false
-                  ..secure = e.isSecure ?? false)
-                .toList();
-
-            Global.cookieJar
-                .saveFromResponse(Uri.parse(Api.getBaseUrl()), ioCookies);
-
-            ehSettingService.selectProfile = ioCookies
-                    .firstWhereOrNull((element) => element.name == 'sp')
-                    ?.value ??
-                '';
           },
         ),
       ),
     );
 
     return GetBuilder<WebSettingController>(
-        init: WebSettingController(),
         builder: (controller) {
           return FutureBuilder<void>(
               future: controller.setcookieFuture,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done) {
                   return const Center(child: CupertinoActivityIndicator());
+                }
+                if (snapshot.hasError || controller.generation != controller.session.generation) {
+                  return const Center(child: Icon(CupertinoIcons.exclamationmark_triangle));
                 }
                 return cpf;
               });

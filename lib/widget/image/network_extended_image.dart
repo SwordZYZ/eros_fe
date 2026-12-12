@@ -58,7 +58,6 @@ class _NetworkExtendedImageState extends State<NetworkExtendedImage>
   void initState() {
     super.initState();
     _httpHeaders = {
-      'Cookie': Global.profile.user.cookie,
       'host': Uri.parse(widget.url).host,
       'User-Agent': EHConst.CHROME_USER_AGENT,
       'Accept-Encoding': 'gzip, deflate, br'
@@ -288,7 +287,6 @@ class _ExtendedImageRectState extends State<ExtendedImageRect> {
   void initState() {
     super.initState();
     _httpHeaders = {
-      'Cookie': Global.profile.user.cookie,
       'host': Uri.parse(widget.url).host,
       'User-Agent': EHConst.CHROME_USER_AGENT,
       'Accept-Encoding': 'gzip, deflate, br'

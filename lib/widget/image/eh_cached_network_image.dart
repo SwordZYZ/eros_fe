@@ -139,7 +139,6 @@ class EhCachedNetworkImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final imgHttpHeaders = {
-      'Cookie': Global.profile.user.cookie,
       'Host': Uri.parse(imageUrl).host,
       'User-Agent': EHConst.CHROME_USER_AGENT,
       'Accept-Encoding': 'gzip, deflate, br'

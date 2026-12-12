@@ -379,7 +379,6 @@ class ImageDownloadProcessor {
     String realSaveFullPath = '';
     String tempSavePath = '';
     String savePathBuild(Headers headers) {
-      logger.t('headers:\n$headers');
       final contentDisposition = headers.value('content-disposition');
       logger.t('contentDisposition $contentDisposition');
       final filename =

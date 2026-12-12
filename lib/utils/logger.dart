@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/utils/logger/pretty_printer.dart';
@@ -85,7 +84,7 @@ final funcLogSimpleOnlyFile = () => Logger(
                 path.join(logDirectory!, logFileName),
               ),
             )
-          : null,
+          : _SafeConsole(),
     );
 
 Logger? _logger;
@@ -124,7 +123,7 @@ Logger get loggerSimpleOnlyFile =>
     _loggerSimpleOnlyFile ??= funcLogSimpleOnlyFile();
 
 final LogOutput _outPut = MultiOutput([
-  ConsoleOutput(),
+  _SafeConsole(),
   if (logDirectory != null && logFileName != null)
     _FileOutput(
       file: File(
@@ -189,6 +188,7 @@ class EHLogFilter extends LogFilter {
 }
 
 final Logger loggerForGetx = Logger(
+  output: _SafeConsole(),
   printer: SimplePrinter(),
   filter: EHLogFilter(),
 );
@@ -231,27 +231,8 @@ class _FileOutput extends LogOutput {
     //   flush: true,
     // );
 
-    _sink?.writeAll(event.lines.map((e) => _dataMasking(e)), '\n');
+    _sink?.writeAll(event.lines.map(redactCredentials), '\n');
     _sink?.write('\n');
-  }
-
-  String _dataMasking(String ori) {
-    RegExp _reId = RegExp(r'(ipb_member_id=)(\d+)(;?)');
-    RegExp _rePass = RegExp(r'(ipb_pass_hash=)([a-f0-9]+)(;?)');
-    RegExp _reIgneous = RegExp(r'(igneous=)([a-f0-9]+)(;?)');
-    return ori
-        .replaceAllMapped(
-            _reId,
-            (match) =>
-                '${match.group(1)}${match.group(2)?.substring(0, min(2, match.group(2)!.length))}****${match.group(3)}')
-        .replaceAllMapped(
-            _rePass,
-            (match) =>
-                '${match.group(1)}${match.group(2)?.substring(0, min(2, match.group(2)!.length))}****${match.group(3)}')
-        .replaceAllMapped(
-            _reIgneous,
-            (match) =>
-                '${match.group(1)}${match.group(2)?.substring(0, min(2, match.group(2)!.length))}****${match.group(3)}');
   }
 
   @override
@@ -259,4 +240,18 @@ class _FileOutput extends LogOutput {
     await _sink?.flush();
     await _sink?.close();
   }
+}
+
+final _sensitive = RegExp(
+  r'''(?:\b(?:set-cookie|cookie|password|passwd|passHash|memberId|ipb_member_id|ipb_pass_hash|igneous|cf_?clearance|cf_?duid|hath_?perks|sk|star|yay|iq|authorization|apikey)\b["']?\s*[:=])''',
+  caseSensitive: false,
+);
+
+String redactCredentials(String line) =>
+    _sensitive.hasMatch(line) ? '[redacted]' : line;
+
+class _SafeConsole extends ConsoleOutput {
+  @override
+  void output(OutputEvent event) => super.output(
+      OutputEvent(event.origin, event.lines.map(redactCredentials).toList()));
 }

@@ -113,8 +113,7 @@ EhMytags parseMyTags(String html) {
   }
 
   // apiuid
-  final String _apiuid =
-      RegExp(r'var\s*?apiuid\s*?=\s*?(\d+);').firstMatch(html)?.group(1) ?? '';
+  final String _apiuid = _myTagsUserId(document);
 
   // apikey
   final String _apikey = RegExp(r'var\s*?apikey\s*?=\s*?"([0-9a-f]+)";')
@@ -129,4 +128,15 @@ EhMytags parseMyTags(String html) {
     apikey: _apikey,
     apiuid: _apiuid,
   );
+}
+
+String parseMyTagsUserId(String html) => _myTagsUserId(parse(html));
+
+String _myTagsUserId(Document document) {
+  final declaration = RegExp(r'\bvar\s+apiuid\s*=\s*(\d+)\s*;');
+  for (final script in document.querySelectorAll('script')) {
+    final match = declaration.firstMatch(script.text);
+    if (match != null) return match.group(1)!;
+  }
+  return '';
 }

@@ -1,7 +1,7 @@
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/pages/setting/controller/web_setting_controller.dart';
-import 'package:eros_fe/utils/logger.dart';
+import 'package:eros_fe/network/session_cookies.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:flutter/cupertino.dart';
@@ -16,6 +16,7 @@ class InWebMyTags extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final baseUrl = Api.getBaseUrl();
     InAppWebViewController? inAppWebViewController;
 
     final EhPageScaffold cpf = EhPageScaffold.menu(
@@ -40,24 +41,17 @@ class InWebMyTags extends StatelessWidget {
       child: SafeArea(
         child: InAppWebView(
           initialUrlRequest:
-              URLRequest(url: WebUri('${Api.getBaseUrl()}/mytags')),
+              URLRequest(url: WebUri('$baseUrl/mytags')),
           onWebViewCreated: (InAppWebViewController controller) {
             inAppWebViewController = controller;
           },
           initialSettings: inAppWebViewSettings,
           shouldOverrideUrlLoading: (controller, navigationAction) async {
-            final uri = navigationAction.request.url!;
-
-            logger.d('to $uri');
-            if (!(uri.path == '/mytags')) {
-              logger.d('阻止打开 $uri');
-              return NavigationActionPolicy.CANCEL;
-            }
-
-            return NavigationActionPolicy.ALLOW;
-          },
-          onLoadStop: (InAppWebViewController controller, Uri? url) async {
-            logger.d('Page Finished loading: $url');
+            final uri = navigationAction.request.url;
+            return uri != null && SessionCookies.trusted(uri) &&
+                    uri.origin == baseUrl && uri.path == '/mytags'
+                ? NavigationActionPolicy.ALLOW
+                : NavigationActionPolicy.CANCEL;
           },
         ),
       ),
@@ -71,6 +65,9 @@ class InWebMyTags extends StatelessWidget {
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done) {
                   return const Center(child: CupertinoActivityIndicator());
+                }
+                if (snapshot.hasError || controller.generation != controller.session.generation) {
+                  return const Center(child: Icon(CupertinoIcons.exclamationmark_triangle));
                 }
                 return cpf;
               });

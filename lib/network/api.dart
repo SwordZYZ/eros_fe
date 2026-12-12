@@ -3,7 +3,6 @@ import 'dart:io' as io;
 import 'dart:io';
 
 import 'package:cookie_jar/cookie_jar.dart';
-import 'package:dio/dio.dart' as dio;
 import 'package:dio/dio.dart';
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
 import 'package:dio_cache_interceptor_file_store/dio_cache_interceptor_file_store.dart';
@@ -75,12 +74,6 @@ class Api {
   static String getSiteFlg() {
     return (Get.find<EhSettingService>().isSiteEx.value) ? 'EH' : 'EX';
   }
-
-  // static printCookie() async {
-  //   final List<io.Cookie> _cookies =
-  //       await (await cookieJar).loadForRequest(Uri.parse(getBaseUrl()));
-  //   logger.t('${_cookies.map((e) => '$e').join('\n')} ');
-  // }
 
   /// 通过api请求获取更多信息
   /// 例如
@@ -402,7 +395,7 @@ class Api {
       logger.d(
           'exist profile name [$kProfileName] but not selected, select it...');
       final fEhProfile = ehProfiles[fepIndex];
-      await cleanCookie('sp');
+      await setProfileCookie('');
       // await operatorProfile(type: ProfileOpType.select, set: fEhProfile.value);
       await changeEhProfile('${fEhProfile.value}');
       return true;
@@ -497,14 +490,6 @@ class Api {
     String showKey, {
     required int index,
   }) async {
-    const String url = '/api.php';
-
-    final String cookie = Global.profile.user.cookie;
-
-    final dio.Options options = dio.Options(headers: {
-      'Cookie': cookie,
-    });
-
     final RegExp regExp =
         RegExp(r'https://e[-x]hentai.org/s/([0-9a-z]+)/(\d+)-(\d+)');
     final RegExpMatch? regRult = regExp.firstMatch(href);

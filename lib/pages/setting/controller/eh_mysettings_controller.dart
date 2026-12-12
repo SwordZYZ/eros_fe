@@ -25,7 +25,7 @@ class EhMySettingsController extends GetxController {
   }
 
   Future<EhSettings?> loadData({bool refresh = false}) async {
-    final selectedProfile = await getCookieValue('sp');
+    final selectedProfile = await getProfileCookie();
     try {
       final uconfig = await getEhSettings(
         refresh: refresh || Global.forceRefreshUconfig,
@@ -54,7 +54,7 @@ class EhMySettingsController extends GetxController {
     isLoading = true;
     ehSetting = kEhSettings;
     try {
-      await setCookie('sp', profileSet);
+      await setProfileCookie(profileSet);
       ehSettingService.selectProfile = profileSet;
       // await loadData(refresh: true);
       // await showCookie();
@@ -136,7 +136,7 @@ class EhMySettingsController extends GetxController {
     isLoading = true;
     ehSetting = kEhSettings;
     try {
-      await setCookie('sp', _selected);
+      await setProfileCookie(_selected);
       ehSettingService.selectProfile = _selected;
       final uconfig = await deleteEhProfile(_selected);
       isLoading = false;
