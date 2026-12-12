@@ -16,10 +16,9 @@ def main():
     parser.add_argument('bundle')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    root = Path(__file__).resolve().parent.parent
     if args.kind == 'simulator' and args.device == 'auto':
         args.device = subprocess.check_output(
-            [sys.executable, str(root / 'tool/ios_simulator.py')], text=True).strip()
+            [sys.executable, str(Path(__file__).with_name('ios_simulator.py'))], text=True).strip()
     timestamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     output = args.output / ('diagnostics-' + timestamp + '-' + args.kind)
     output.mkdir(parents=True, exist_ok=False)

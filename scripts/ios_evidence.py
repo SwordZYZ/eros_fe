@@ -52,7 +52,7 @@ def main():
     # Includes new entry/test sources, which are absent from git diff until staged.
     sources = [ROOT / 'pubspec.yaml', ROOT / 'pubspec.lock', ROOT / 'ios/Podfile.lock',
                ROOT / 'Gemfile.lock']
-    for directory in ('scripts', 'tool', 'integration_test', 'lib'):
+    for directory in ('scripts', 'local_tools', 'integration_test', 'lib'):
         sources.extend(p for p in (ROOT / directory).rglob('*')
                        if p.is_file() and p.suffix in ('.sh', '.py', '.dart'))
     manifest['source_sha256'] = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()

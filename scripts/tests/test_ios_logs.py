@@ -15,9 +15,9 @@ class LogsChecks(unittest.TestCase):
     def test_device_log_destination_exists_before_copy(self):
         with tempfile.TemporaryDirectory(prefix='eros-log-test-') as temporary:
             root = Path(temporary)
-            (root / 'tool').mkdir()
+            (root / 'scripts').mkdir()
             (root / 'bin').mkdir()
-            shutil.copyfile(SOURCE, root / 'tool/ios_logs.py')
+            shutil.copyfile(SOURCE, root / 'scripts/ios_logs.py')
             fake = root / 'bin/xcrun'
             fake.write_text(
                 '#!/usr/bin/env python3\n'
@@ -34,7 +34,7 @@ class LogsChecks(unittest.TestCase):
             for empty in ('0', '1'):
                 output = root / ('output-' + empty)
                 result = subprocess.run(
-                    [sys.executable, str(root / 'tool/ios_logs.py'), 'device',
+                    [sys.executable, str(root / 'scripts/ios_logs.py'), 'device',
                      'fixture-UDID', 'com.example.fixture', '--output', str(output)],
                     env=os.environ | {'PATH': str(root / 'bin') + os.pathsep + os.environ['PATH'],
                                       'FIXTURE_EMPTY': empty},
