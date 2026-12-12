@@ -44,7 +44,7 @@ def main():
         ok, data = execute('app-container', ['xcrun', 'simctl', 'get_app_container', args.device, args.bundle, 'data'])
         if ok:
             container = Path(data.decode().strip())
-            for source in ('Documents/log', 'Documents/step5a-events.json'):
+            for source in ('Documents/log', 'Documents/ios-baseline-events.json'):
                 path = container / source
                 destination = output / path.name
                 if path.is_dir():

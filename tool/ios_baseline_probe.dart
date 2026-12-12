@@ -1,4 +1,4 @@
-// Step 5A Debug entry point: data injection and observation only.
+// iOS baseline Debug entry point: data injection and observation only.
 // The production gallery, torrent buttons and Share.share call are unchanged.
 import 'dart:async';
 import 'dart:convert';
@@ -25,8 +25,8 @@ import 'package:flutter/gestures.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 
+import 'fixtures/ios_baseline_data.dart';
 import 'fixtures/ios_mlkit_images.dart';
-import 'fixtures/ios_step5a_data.dart';
 
 final _events = <Map<String, Object?>>[];
 int _pointer = 100;
@@ -40,10 +40,10 @@ void _event(String kind, Map<String, Object?> data) {
     ...data,
   };
   _events.add(event);
-  debugPrint('STEP5A_EVENT ${jsonEncode(event)}');
+  debugPrint('IOS_BASELINE_EVENT ${jsonEncode(event)}');
   if (Global.appDocPath.isNotEmpty) {
     File(
-      '${Global.appDocPath}/step5a-events.json',
+      '${Global.appDocPath}/ios-baseline-events.json',
     ).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(_events));
   }
 }
@@ -114,10 +114,10 @@ class _LocalTorrentController extends TorrentController {
   @override
   // ignore: must_call_super
   void onInit() {
-    pageController = Get.find<GalleryPageController>(tag: step5aGid);
+    pageController = Get.find<GalleryPageController>(tag: baselineGid);
     change(
       TorrentProvider()
-        ..torrents = [GalleryTorrent.fromJson(step5aTorrentData)]
+        ..torrents = [GalleryTorrent.fromJson(baselineTorrentData)]
         ..torrentToken = '500001',
       status: RxStatus.success(),
     );
@@ -125,7 +125,7 @@ class _LocalTorrentController extends TorrentController {
 }
 
 Future<void> _seed() async {
-  const imageUrl = 'https://fixture.invalid/step5a-cover.png';
+  const imageUrl = 'https://fixture.invalid/baseline-cover.png';
   await imageCacheManager().putFile(
     imageUrl,
     base64Decode(qrPngBase64),
@@ -134,28 +134,28 @@ Future<void> _seed() async {
   );
   final image = const GalleryImage(
     ser: 0,
-    gid: step5aGid,
-    token: step5aToken,
+    gid: baselineGid,
+    token: baselineToken,
     thumbUrl: imageUrl,
     imageUrl: imageUrl,
     thumbWidth: 264,
     thumbHeight: 264,
     imageWidth: 264,
     imageHeight: 264,
-    href: 'https://fixture.invalid/s/step5a/1',
+    href: 'https://fixture.invalid/s/baseline/1',
   );
   _gallery = GalleryProvider(
-    gid: step5aGid,
-    token: step5aToken,
-    url: '/g/$step5aGid/$step5aToken/',
+    gid: baselineGid,
+    token: baselineToken,
+    url: '/g/$baselineGid/$baselineToken/',
     imgUrl: imageUrl,
     imgUrlL: imageUrl,
     imgWidth: 264,
     imgHeight: 264,
-    englishTitle: step5aTitle,
+    englishTitle: baselineTitle,
     japaneseTitle: '',
     category: 'misc',
-    uploader: 'Step5A Local Fixture',
+    uploader: 'Baseline Local Fixture',
     posted: '2026-01-01 00:00',
     language: 'English',
     filecount: '1',
@@ -181,9 +181,9 @@ Future<void> _seed() async {
   state.images.add(image);
   Get.find<GalleryCacheController>().addGalleryPageState(state);
   _event('fixture', {
-    'gid': step5aGid,
-    'title': step5aTitle,
-    'magnet': step5aMagnet,
+    'gid': baselineGid,
+    'title': baselineTitle,
+    'magnet': baselineMagnet,
     'torrentCount': 1,
     'account': 'none',
     'network': 'fixed content uses injected data and prefilled image cache',
@@ -192,18 +192,21 @@ Future<void> _seed() async {
 }
 
 Future<void> _openGallery() async {
-  Get.put<GalleryRepository>(GalleryRepository(item: _gallery), tag: step5aGid);
+  Get.put<GalleryRepository>(
+    GalleryRepository(item: _gallery),
+    tag: baselineGid,
+  );
   Get.lazyPut<TorrentController>(
     () => _LocalTorrentController(),
-    tag: step5aGid,
+    tag: baselineGid,
   );
-  Get.find<ControllerTagService>().pushPageCtrl(gid: step5aGid);
+  Get.find<ControllerTagService>().pushPageCtrl(gid: baselineGid);
   Get.toNamed<void>(EHRoutes.galleryPage);
   await _wait(() => _has('GalleryActions'), 'fixed GalleryActions');
-  final state = Get.find<GalleryPageController>(tag: step5aGid).gState;
+  final state = Get.find<GalleryPageController>(tag: baselineGid).gState;
   _result(
     'fixed_content',
-    state.gid == step5aGid && state.mainTitle == step5aTitle,
+    state.gid == baselineGid && state.mainTitle == baselineTitle,
     state.mainTitle,
   );
 }
@@ -223,7 +226,7 @@ Future<void> _openTorrent() async {
   final item = _find((e) => e.widget is TorrentItem).last.widget as TorrentItem;
   _result(
     'torrent_submenu',
-    item.torrent.hash == step5aHash,
+    item.torrent.hash == baselineHash,
     item.torrent.name,
   );
 }
@@ -267,7 +270,7 @@ Future<Map<String, Object?>> _command(
         'case': 'system_share_visible_and_usable',
         'status': errors.isNotEmpty ? 'FAIL' : 'NEEDS_NATIVE_OBSERVATION',
         'expected': 'system share menu appears and is usable',
-        'magnet': step5aMagnet,
+        'magnet': baselineMagnet,
         'errors': errors,
         'source': 'lib/pages/gallery/view/torrent_dialog.dart:171',
       });
@@ -346,7 +349,7 @@ Future<Map<String, Object?>> _command(
       );
       break;
     default:
-      throw ArgumentError('Unknown Step5A command: $command');
+      throw ArgumentError('Unknown iOS baseline command: $command');
   }
   return {
     'command': command,
@@ -367,7 +370,7 @@ class _LifecycleObserver with WidgetsBindingObserver {
 
 Future<void> main() async {
   if (!kDebugMode || !Platform.isIOS) {
-    throw StateError('Step5A requires iOS Debug');
+    throw StateError('iOS baseline requires iOS Debug');
   }
   await runZonedGuarded<Future<void>>(
     () async {
@@ -403,7 +406,7 @@ Future<void> main() async {
         'mode': 'Debug',
         'autoLockTimeout': Get.find<EhSettingService>().autoLockTimeOut.value,
       });
-      developer.registerExtension('ext.eros.step5a', (
+      developer.registerExtension('ext.eros.iosBaseline', (
         method,
         parameters,
       ) async {
@@ -425,10 +428,10 @@ Future<void> main() async {
           );
         }
       });
-      debugPrint('STEP5A_READY');
+      debugPrint('IOS_BASELINE_READY');
     },
     (error, stack) {
-      debugPrint('STEP5A_UNHANDLED $error\n$stack');
+      debugPrint('IOS_BASELINE_UNHANDLED $error\n$stack');
       _event('error', {
         'channel': 'uncaught async',
         'error': '$error',

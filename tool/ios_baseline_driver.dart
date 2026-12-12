@@ -1,4 +1,4 @@
-// Host-side Step 5A driver. Uses the pinned Flutter tools' vm_service package.
+// Host-side iOS baseline driver. Uses the pinned Flutter tools' vm_service package.
 // Usage: dart --packages=<flutter_tools package_config> tool/ios_baseline_driver.dart
 //        <flutter-run.log> <command> <result.json> [key=value ...]
 import 'dart:async';
@@ -34,7 +34,7 @@ Future<void> main(List<String> args) async {
     }
     final response = await service
         .callServiceExtension(
-          'ext.eros.step5a',
+          'ext.eros.iosBaseline',
           isolateId: isolate.id,
           args: parameters,
         )
