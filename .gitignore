@@ -30,7 +30,22 @@
 .packages
 .pub-cache/
 .pub/
+
+# Local build and test output
 /build/
+/android/build/
+/android/app/build/
+/android/.kotlin/
+/ios/build/
+/macos/build/
+/windows/build/
+/coverage/
+
+# Local Xcode build, test and symbol bundles
+DerivedData/
+*.xcarchive/
+*.xcresult/
+*.dSYM/
 
 # Web related
 lib/generated_plugin_registrant.dart
@@ -43,7 +58,6 @@ app.*.map.json
 
 # Exceptions to above rules.
 /packages/flutter_tools/test/data/dart_dependencies_test/**/.packages
-/ios/build/
 /ios/Flutter/ephemeral/
 /ios/Flutter/Local.xcconfig
 #/ios/Runner/GoogleService-Info.plist
@@ -65,7 +79,7 @@ app.*.map.json
 #/lib/firebase_options.dart
 android/app/keystore.jks
 
-#/pubspec.lock
+# Keep pubspec.lock tracked for reproducible application builds.
 
 fonts/AppleColorEmoji.ttf
 fonts/NotoColorEmoji.ttf
@@ -75,7 +89,9 @@ fonts/OpenMoji-Color.ttf
 
 # Local iOS builds, diagnostics and review artifacts
 /artifacts/
+/temp/
 /IPA/
+*.ipa
 /MERGE_REVIEW_*.md
 
 # Local development and agent instructions
