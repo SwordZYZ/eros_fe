@@ -1,4 +1,4 @@
-name: iOS development smoke
+name: iOS build and package
 
 on:
   workflow_dispatch:
@@ -9,6 +9,7 @@ on:
         default: false
   push:
     branches: [for-ipad]
+    tags: ['ios-package/*']
 
 permissions:
   contents: read
@@ -18,11 +19,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  simulator:
+  ios:
+    if: github.event_name != 'push' || !github.event.deleted
     # Official arm64 image includes Xcode 27.2 and an iOS 27.2 runtime.
     # Each run still checks the actual versions; it never falls back to latest.
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       IOS_LOG_DIR: ${{ github.workspace }}/artifacts/ios-dev
@@ -49,17 +51,70 @@ jobs:
           xcode_output="$(xcodebuild -version)"
           printf '%s\n' "$xcode_output"
           test "$(sed -n '1s/^Xcode //p' <<< "$xcode_output")" = "$expected_xcode_version"
-      - name: Prepare, check and run simulator smoke
-        if: ${{ inputs.release_validation != true }}
-        run: scripts/ios_dev.sh ci
-      - name: Build the production entry point and run simulator smoke for release
-        if: ${{ inputs.release_validation == true }}
-        run: scripts/ios_dev.sh ci --release
+      # --simulator selects credential-free dependency setup only. It neither
+      # boots a simulator nor selects the SDK used by the device build below.
+      - name: Prepare locked dependencies and generated sources
+        if: github.event_name == 'push' && github.ref == 'refs/heads/for-ipad'
+        run: |
+          python3 -m unittest discover -s tool/tests -v
+          scripts/ios_dev.sh prepare --simulator
+          scripts/ios_dev.sh check-navigation
+
+      # ci already prepares dependencies and compiles the smoke app once.
+      - name: Run simulator smoke before packaging or on manual validation
+        if: startsWith(github.ref, 'refs/tags/ios-package/') || github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RELEASE_VALIDATION" == true ]]; then
+            scripts/ios_dev.sh ci --release
+          else
+            scripts/ios_dev.sh ci
+          fi
+        env:
+          RELEASE_VALIDATION: ${{ inputs.release_validation }}
+
       - name: Collect simulator diagnostics
-        if: always()
+        if: always() && (startsWith(github.ref, 'refs/tags/ios-package/') || github.event_name == 'workflow_dispatch')
         run: scripts/ios_dev.sh logs simulator auto com.example.erosfe.dev
+
+      - name: Build unsigned device Release and verify lockfiles
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          scripts/ios_dev.sh build ios --release --no-codesign
+          git diff --exit-code HEAD -- pubspec.lock ios/Podfile.lock Gemfile.lock
+
+      - name: Package the unsigned device app for local re-signing
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios-package/')
+        shell: bash
+        run: |
+          shopt -s nullglob
+          apps=(build/ios/iphoneos/*.app)
+          [[ ${#apps[@]} == 1 && -d "${apps[0]}" && ! -L "${apps[0]}" ]]
+          app="${apps[0]}"
+          plist="$app/Info.plist"
+          plutil -lint "$plist"
+          [[ "$(plutil -extract DTPlatformName raw -o - "$plist")" == iphoneos ]]
+          executable="$(plutil -extract CFBundleExecutable raw -o - "$plist")"
+          [[ -n "$executable" && "$executable" != */* && -f "$app/$executable" && -x "$app/$executable" ]]
+          stage="$(mktemp -d)"
+          mkdir "$stage/Payload"
+          ditto "$app" "$stage/Payload/$(basename "$app")"
+          ditto -c -k --norsrc --keepParent "$stage/Payload" "$RUNNER_TEMP/eros-fe-unsigned.ipa"
+          unzip -tq "$RUNNER_TEMP/eros-fe-unsigned.ipa"
+
+      - name: Upload unsigned IPA (requires re-signing)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios-package/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: eros-fe-unsigned-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eros-fe-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
       - name: Keep evidence including failing assertions and native logs
-        if: always()
+        if: always() && (startsWith(github.ref, 'refs/tags/ios-package/') || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v4
         with:
           name: ios-development-${{ github.run_id }}-${{ github.run_attempt }}
