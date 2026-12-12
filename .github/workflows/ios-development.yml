@@ -1,4 +1,4 @@
-name: iOS development smoke
+name: iOS build and package
 
 on:
   workflow_dispatch:
@@ -9,6 +9,7 @@ on:
         default: false
   push:
     branches: [for-ipad]
+    tags: ['ios-package/*']
 
 permissions:
   contents: read
@@ -18,15 +19,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  simulator:
+  ios:
+    if: github.event_name != 'push' || !github.event.deleted
     # Official arm64 image includes Xcode 27.2 and an iOS 27.2 runtime.
     # Each run still checks the actual versions; it never falls back to latest.
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       IOS_LOG_DIR: ${{ github.workspace }}/artifacts/ios-dev
     steps:
+      - name: Validate the package tag before setting up Xcode and Flutter
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios-package/')
+        env:
+          PACKAGE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          component='(0|[1-9][0-9]*)'
+          pattern="^ios-package/($component\.$component\.$component)\+([1-9][0-9]*)$"
+          if [[ ! "$PACKAGE_TAG" =~ $pattern ]]; then
+            echo 'Expected ios-package/<major.minor.patch>+<positive build>, e.g. ios-package/1.9.2+635' >&2
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          build="${BASH_REMATCH[5]}"
+          {
+            echo "PACKAGE_VERSION=$version"
+            echo "PACKAGE_BUILD=$build"
+            echo "IPA_NAME=Eros-FE_$version+$build.ipa"
+          } >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -49,17 +72,134 @@ jobs:
           xcode_output="$(xcodebuild -version)"
           printf '%s\n' "$xcode_output"
           test "$(sed -n '1s/^Xcode //p' <<< "$xcode_output")" = "$expected_xcode_version"
-      - name: Prepare, check and run simulator smoke
-        if: ${{ inputs.release_validation != true }}
-        run: scripts/ios_dev.sh ci
-      - name: Build the production entry point and run simulator smoke for release
-        if: ${{ inputs.release_validation == true }}
-        run: scripts/ios_dev.sh ci --release
+      # --simulator selects credential-free dependency setup only. It neither
+      # boots a simulator nor selects the SDK used by the device build below.
+      - name: Prepare locked dependencies and generated sources
+        if: github.event_name == 'push' && github.ref == 'refs/heads/for-ipad'
+        run: |
+          python3 -m unittest discover -s tool/tests -v
+          scripts/ios_dev.sh prepare --simulator
+          scripts/ios_dev.sh check-navigation
+
+      # ci already prepares dependencies and compiles the smoke app once.
+      - name: Run simulator smoke before packaging or on manual validation
+        id: smoke
+        if: startsWith(github.ref, 'refs/tags/ios-package/') || github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RELEASE_VALIDATION" == true ]]; then
+            scripts/ios_dev.sh ci --release
+          else
+            scripts/ios_dev.sh ci
+          fi
+        env:
+          RELEASE_VALIDATION: ${{ inputs.release_validation }}
+
       - name: Collect simulator diagnostics
-        if: always()
+        if: always() && (steps.smoke.outcome == 'success' || steps.smoke.outcome == 'failure')
         run: scripts/ios_dev.sh logs simulator auto com.example.erosfe.dev
+
+      - name: Build unsigned device Release and verify lockfiles
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/ios-package/* ]]; then
+            # Keep the temporary app identity and nested build under one project lock.
+            python3 scripts/ios_lock.py -- bash -euo pipefail <<'BUILD'
+          config=ios/Flutter/Local.xcconfig
+          backup="$(mktemp)"
+          cp "$config" "$backup"
+          trap 'cp "$backup" "$config" && rm -f "$backup"' EXIT
+          printf '%s\n' 'IOS_DEVELOPMENT_BUNDLE_IDENTIFIER = cn.honjow.fehv' 'IOS_DEVELOPMENT_TEAM =' > "$config"
+          scripts/ios_dev.sh build ios --release --no-codesign \
+            --build-name="$PACKAGE_VERSION" --build-number="$PACKAGE_BUILD"
+          BUILD
+          else
+            scripts/ios_dev.sh build ios --release --no-codesign
+          fi
+          git diff --exit-code HEAD -- pubspec.lock ios/Podfile.lock Gemfile.lock
+
+      - name: Validate the device app and the final unsigned IPA
+        id: package
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios-package/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C COPYFILE_DISABLE=1
+          verify_app() {
+            python3 - "$1" <<'PY'
+          import os, plistlib, subprocess, sys
+          from pathlib import Path
+
+          apps = list(Path(sys.argv[1]).glob("*.app"))
+          if len(apps) != 1 or not apps[0].is_dir() or apps[0].is_symlink():
+              sys.exit(f"Expected a single device app, found {apps}")
+          app = apps[0]
+          with (app / "Info.plist").open("rb") as stream:
+              info = plistlib.load(stream)
+          expected = {
+              "CFBundleName": "Eros-FE", "CFBundleDisplayName": "Eros-FE",
+              "CFBundleIdentifier": "cn.honjow.fehv", "CFBundleExecutable": "fehviewer",
+              "CFBundleShortVersionString": os.environ["PACKAGE_VERSION"],
+              "CFBundleVersion": os.environ["PACKAGE_BUILD"],
+              "MinimumOSVersion": "15.6", "DTPlatformName": "iphoneos",
+              "CFBundlePackageType": "APPL",
+          }
+          for key, value in expected.items():
+              if info.get(key) != value:
+                  sys.exit(f"{key}: expected {value!r}, found {info.get(key)!r}")
+          schemes = [s for entry in info["CFBundleURLTypes"] for s in entry["CFBundleURLSchemes"]]
+          if schemes != ["ShareMedia-cn.honjow.fehv"] or sorted(info["UIDeviceFamily"]) != [1, 2]:
+              sys.exit("Unexpected URL schemes or device families")
+          binary = app / "fehviewer"
+          if not binary.is_file() or binary.is_symlink() or not os.access(binary, os.X_OK):
+              sys.exit("Missing or invalid app executable")
+          if subprocess.check_output(["lipo", "-archs", binary], text=True).split() != ["arm64"]:
+              sys.exit("Device executable must be arm64 only")
+          if (app / "_CodeSignature").exists() or any(app.rglob("*.mobileprovision")):
+              sys.exit("Signature directory or embedded provisioning profile found")
+          signature = subprocess.run(["codesign", "-d", app], capture_output=True, text=True)
+          if signature.returncode != 1 or "code object is not signed at all" not in signature.stderr:
+              sys.exit(f"Cannot confirm unsigned app: {signature.stderr}")
+          print(f"Verified unsigned {app} ({info['CFBundleShortVersionString']}+{info['CFBundleVersion']})")
+          PY
+          }
+
+          verify_app build/ios/iphoneos
+          stage="$(mktemp -d "$RUNNER_TEMP/ios-package.XXXXXXXX")"
+          IPA_PATH="$stage/$IPA_NAME"
+          mkdir "$stage/Payload"
+          cp -RX build/ios/iphoneos/*.app "$stage/Payload/"
+          (cd "$stage" && zip -9 -q -r "$IPA_PATH" Payload -x '*/._*' '__MACOSX/*' '*/__MACOSX/*')
+
+          # Check actual ZIP members before extraction can turn AppleDouble files into xattrs.
+          unzip -tq "$IPA_PATH"
+          members="$(zipinfo -1 "$IPA_PATH")"
+          [[ -n "$members" ]]
+          if grep -E '(^|/)\._[^/]*|(^|/)__MACOSX(/|$)' <<< "$members"; then
+            echo 'AppleDouble or __MACOSX members found in the IPA' >&2
+            exit 1
+          else
+            status=$?
+            [[ "$status" == 1 ]] || exit "$status"
+          fi
+          unzip -q "$IPA_PATH" -d "$stage/verified"
+          verify_app "$stage/verified/Payload"
+          echo "ipa_path=$IPA_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned IPA (requires re-signing)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios-package/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: eros-fe-unsigned-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ steps.package.outputs.ipa_path }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
       - name: Keep evidence including failing assertions and native logs
-        if: always()
+        if: always() && (steps.smoke.outcome == 'success' || steps.smoke.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
           name: ios-development-${{ github.run_id }}-${{ github.run_attempt }}
