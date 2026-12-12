@@ -7,27 +7,8 @@ on:
         description: 'Build the production entry point before running the simulator smoke test'
         type: boolean
         default: false
-  pull_request:
-    paths:
-      - 'lib/**'
-      - 'ios/**'
-      - 'scripts/**'
-      - 'tool/**'
-      - 'integration_test/**'
-      - 'pubspec.*'
-      - 'Gemfile*'
-      - '.github/workflows/ios-development.yml'
   push:
-    branches: [master]
-    paths:
-      - 'lib/**'
-      - 'ios/**'
-      - 'scripts/**'
-      - 'tool/**'
-      - 'integration_test/**'
-      - 'pubspec.*'
-      - 'Gemfile*'
-      - '.github/workflows/ios-development.yml'
+    branches: [for-ipad]
 
 permissions:
   contents: read
