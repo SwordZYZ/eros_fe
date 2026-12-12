@@ -44,7 +44,7 @@ fi
 
 if command -v xcrun >/dev/null 2>&1; then
   printf '\nSimulator baseline:\n'
-  if python3 "$ROOT_DIR/tool/ios_simulator.py" --check; then
+  if python3 "$ROOT_DIR/scripts/ios_simulator.py" --check; then
     pass "Pinned iOS Simulator runtime and devices are available"
   else
     fail "Pinned iOS Simulator runtime or devices are unavailable"

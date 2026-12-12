@@ -29,7 +29,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:integration_test/integration_test.dart';
 
-import '../tool/fixtures/ios_mlkit_images.dart';
+import 'fixtures/ios_mlkit_images.dart';
 
 const _native = bool.fromEnvironment('IOS_SEARCH_NATIVE', defaultValue: true);
 

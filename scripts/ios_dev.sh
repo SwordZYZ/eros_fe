@@ -33,7 +33,7 @@ export IOS_LOG_DIR
 capture() {
   local label="$1"
   shift
-  python3 "$IOS_ROOT_DIR/tool/ios_evidence.py" --label "$label" --output "$IOS_LOG_DIR" -- "$@"
+  python3 "$SCRIPT_DIR/ios_evidence.py" --label "$label" --output "$IOS_LOG_DIR" -- "$@"
 }
 case "$operation" in
   check)
@@ -48,7 +48,7 @@ case "$operation" in
     ios_select_flutter 3.47.3
     ios_select_bundled_dart
     capture check-navigation "${dart_command[@]}" --packages=.dart_tool/package_config.json \
-      tool/check_ipad_navigation.dart
+      scripts/check_ipad_navigation.dart
     ;;
   prepare)
     capture prepare bash "$SCRIPT_DIR/ios_prepare.sh" "$@"
@@ -82,7 +82,7 @@ case "$operation" in
     shift 2
     case "$mode" in
       --simulator)
-        device="$(python3 "$IOS_ROOT_DIR/tool/ios_simulator.py" "$device")"
+        device="$(python3 "$SCRIPT_DIR/ios_simulator.py" "$device")"
         printf '[iOS smoke] %s Simulator ready\n' "$(date -u +%FT%TZ)" >&2
         ;;
       --device)
@@ -95,18 +95,18 @@ case "$operation" in
     esac
     ios_select_flutter 3.47.3
     printf '[iOS smoke] %s Flutter selected, starting evidence capture\n' "$(date -u +%FT%TZ)" >&2
-    python3 "$IOS_ROOT_DIR/tool/ios_evidence.py" --label smoke --device "$device" \
+    python3 "$SCRIPT_DIR/ios_evidence.py" --label smoke --device "$device" \
       --output "$IOS_LOG_DIR" -- bundle exec "${flutter_command[@]}" test \
       integration_test/ios_smoke_test.dart --no-pub -d "$device" --reporter expanded "$@"
     ;;
   logs)
     if [[ $# -ne 3 ]]; then usage; exit 2; fi
-    capture logs python3 "$IOS_ROOT_DIR/tool/ios_logs.py" "$@" --output "$IOS_LOG_DIR"
+    capture logs python3 "$SCRIPT_DIR/ios_logs.py" "$@" --output "$IOS_LOG_DIR"
     ;;
   ci)
     if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--release" ) ]]; then usage; exit 2; fi
     lock_hashes="$(shasum -a 256 pubspec.lock ios/Podfile.lock Gemfile.lock)"
-    capture lock-tests python3 -m unittest discover -s tool/tests -v
+    capture lock-tests python3 -m unittest discover -s scripts/tests -v
     bash "$SCRIPT_DIR/ios_dev.sh" prepare --simulator
     bash "$SCRIPT_DIR/ios_dev.sh" check-navigation
     bash "$SCRIPT_DIR/ios_dev.sh" check

@@ -16,8 +16,8 @@ class EvidenceChecks(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='eros-evidence-')
         self.root = Path(self.temporary.name)
-        (self.root / 'tool').mkdir()
-        self.capture = self.root / 'tool/ios_evidence.py'
+        (self.root / 'scripts').mkdir()
+        self.capture = self.root / 'scripts/ios_evidence.py'
         shutil.copyfile(SOURCE, self.capture)
 
     def tearDown(self):

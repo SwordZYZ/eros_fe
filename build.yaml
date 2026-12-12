@@ -10,7 +10,7 @@ targets:
         - lib/**
         - test/**
         - integration_test/**
-        - tool/**
+        - scripts/*.dart
         - web/**
         - node/**
         - LICENSE*

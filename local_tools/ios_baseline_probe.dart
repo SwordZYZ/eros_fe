@@ -26,7 +26,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 
 import 'fixtures/ios_baseline_data.dart';
-import 'fixtures/ios_mlkit_images.dart';
+import '../integration_test/fixtures/ios_mlkit_images.dart';
 
 final _events = <Map<String, Object?>>[];
 int _pointer = 100;

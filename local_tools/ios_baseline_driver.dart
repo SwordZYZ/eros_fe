@@ -1,5 +1,5 @@
 // Host-side iOS baseline driver. Uses the pinned Flutter tools' vm_service package.
-// Usage: dart --packages=<flutter_tools package_config> tool/ios_baseline_driver.dart
+// Usage: dart --packages=<flutter_tools package_config> local_tools/ios_baseline_driver.dart
 //        <flutter-run.log> <command> <result.json> [key=value ...]
 import 'dart:async';
 import 'dart:convert';

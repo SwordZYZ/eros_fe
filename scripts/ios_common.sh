@@ -5,7 +5,7 @@ IOS_ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 ios_expected_xcode_version() {
   python3 -c 'import json, sys; print(json.load(sys.stdin)["xcode_version"])' \
-    < "$IOS_ROOT_DIR/tool/ios_toolchain.json"
+    < "$IOS_ROOT_DIR/scripts/ios_toolchain.json"
 }
 
 ios_require_project_lock() {

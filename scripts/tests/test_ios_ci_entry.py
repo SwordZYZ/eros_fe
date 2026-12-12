@@ -14,19 +14,19 @@ class CIEntryChecks(unittest.TestCase):
     def exercise(self, test_status=0, *, release=False, navigation_status=0):
         with tempfile.TemporaryDirectory(prefix='eros-ci-entry-') as temporary:
             root = Path(temporary)
-            for name in ('scripts', 'tool/tests', 'ios', 'bin/cache/dart-sdk/bin', '.dart_tool'):
+            for name in ('scripts/tests', 'ios', 'bin/cache/dart-sdk/bin', '.dart_tool'):
                 (root / name).mkdir(parents=True, exist_ok=True)
-            (root / 'tool/tests/test_fixture.py').write_text(
+            (root / 'scripts/tests/test_fixture.py').write_text(
                 'import unittest\nclass Fixture(unittest.TestCase):\n'
                 '    def test_ready(self): self.assertTrue(True)\n')
-            for name in ('scripts/ios_dev.sh', 'scripts/ios_common.sh', 'scripts/ios_lock.py', 'tool/ios_evidence.py'):
+            for name in ('scripts/ios_dev.sh', 'scripts/ios_common.sh', 'scripts/ios_lock.py', 'scripts/ios_evidence.py'):
                 shutil.copyfile(ROOT / name, root / name)
             for name in ('pubspec.lock', 'Gemfile.lock', 'ios/Podfile.lock'):
                 (root / name).write_text('fixed fixture lock\n')
             (root / '.dart_tool/package_config.json').write_text('{}')
             for name, stage in (('scripts/ios_prepare.sh', 'prepare'), ('scripts/ios_env_check.sh', 'check')):
                 (root / name).write_text('printf "' + stage + '\\n" >> "$STAGES"\n')
-            (root / 'tool/ios_simulator.py').write_text("print('fixture-UDID')\n")
+            (root / 'scripts/ios_simulator.py').write_text("print('fixture-UDID')\n")
             flutter = root / 'bin/flutter'
             flutter.write_text('#!/usr/bin/env python3\nimport json,os,pathlib,sys\n'
                               "if sys.argv[1:] == ['--version', '--machine']:\n"
@@ -37,7 +37,7 @@ class CIEntryChecks(unittest.TestCase):
             flutter.chmod(0o755)
             dart = root / 'bin/cache/dart-sdk/bin/dart'
             dart.write_text('#!/bin/bash\n'
-                            'if [[ "$*" != "--packages=.dart_tool/package_config.json tool/check_ipad_navigation.dart" ]]; then exit 2; fi\n'
+                            'if [[ "$*" != "--packages=.dart_tool/package_config.json scripts/check_ipad_navigation.dart" ]]; then exit 2; fi\n'
                             'printf "check-navigation\\n" >> "$STAGES"\n'
                             'exit "$NAVIGATION_STATUS"\n')
             dart.chmod(0o755)

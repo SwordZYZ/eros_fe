@@ -85,7 +85,7 @@ import 'package:keframe/keframe.dart';
 
 import 'package:waterfall_flow/waterfall_flow.dart';
 
-import '../tool/fixtures/ios_mlkit_images.dart';
+import 'fixtures/ios_mlkit_images.dart';
 
 const _profileId = 'ipad-gallery-back-fixture';
 const _coverUrl = 'https://fixture.invalid/ipad-gallery-back.png';

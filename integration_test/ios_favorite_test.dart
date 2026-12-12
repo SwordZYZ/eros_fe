@@ -26,7 +26,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:oktoast/oktoast.dart';
 
 import '../test/fixtures/favorite_server.dart';
-import '../tool/fixtures/ios_mlkit_images.dart';
+import 'fixtures/ios_mlkit_images.dart';
 
 void main() {
   // Navigator cancels the held pointer when the long press opens a dialog.

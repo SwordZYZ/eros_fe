@@ -77,7 +77,7 @@ jobs:
       - name: Prepare locked dependencies and generated sources
         if: github.event_name == 'push' && github.ref == 'refs/heads/for-ipad'
         run: |
-          python3 -m unittest discover -s tool/tests -v
+          python3 -m unittest discover -s scripts/tests -v
           scripts/ios_dev.sh prepare --simulator
           scripts/ios_dev.sh check-navigation
 

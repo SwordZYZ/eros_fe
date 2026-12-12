@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 
-SOURCE = Path(__file__).resolve().parents[2] / 'scripts' / 'ios_lock.py'
+SOURCE = Path(__file__).resolve().parents[1] / 'ios_lock.py'
 
 
 def wait_for(predicate, timeout=8):

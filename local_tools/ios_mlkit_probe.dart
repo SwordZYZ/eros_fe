@@ -12,7 +12,7 @@ import 'package:get/get.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
 import 'package:google_mlkit_language_id/google_mlkit_language_id.dart';
 
-import 'fixtures/ios_mlkit_images.dart';
+import '../integration_test/fixtures/ios_mlkit_images.dart';
 
 const _run = String.fromEnvironment('STEP4_RUN', defaultValue: 'manual');
 const _timeout = Duration(seconds: 30);
