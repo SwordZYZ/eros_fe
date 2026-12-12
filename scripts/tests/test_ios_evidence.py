@@ -1,4 +1,5 @@
 """Evidence collection must return the command status even with orphaned pipes."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,33 @@ class EvidenceChecks(unittest.TestCase):
                                 capture_output=True, text=True, timeout=8)
         manifest = json.loads(next((self.root / 'output').glob('*.json')).read_text())
         return result, manifest
+
+    def test_local_tools_are_optional(self):
+        result, manifest = self.invoke([sys.executable, '-c', 'pass'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / 'local_tools').exists())
+        sources = manifest['source_sha256']
+        self.assertIn('scripts/ios_evidence.py', sources)
+        self.assertFalse(any(path.startswith('local_tools/') for path in sources))
+
+    def test_local_tool_sources_are_hashed_recursively(self):
+        files = {
+            'local_tools/probe.dart': b'void main() {}\n',
+            'local_tools/fixtures/data.dart': b'const sample = 1;\n',
+            'local_tools/helper.py': b'print(1)\n',
+            'local_tools/run.sh': b'echo ok\n',
+        }
+        for name, data in files.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        (self.root / 'local_tools/output.log').write_text('not source')
+        result, manifest = self.invoke([sys.executable, '-c', 'pass'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sources = manifest['source_sha256']
+        for name, data in files.items():
+            self.assertEqual(sources[name], hashlib.sha256(data).hexdigest())
+        self.assertNotIn('local_tools/output.log', sources)
 
     def test_failure_is_recorded_and_propagated(self):
         result, manifest = self.invoke([sys.executable, '-c',
