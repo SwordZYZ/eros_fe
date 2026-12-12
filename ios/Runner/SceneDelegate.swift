@@ -26,6 +26,16 @@ class SceneDelegate: FlutterSceneDelegate {
 
     private func notifyWindowLayoutChanged() {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        // Keep the last Flutter surface at its native scale
+        // while UIKit has new bounds but the next frame is still rendering.
+        if let controller = window?.rootViewController as? FlutterViewController,
+           let layer = controller.viewIfLoaded?.layer,
+           layer.contentsGravity != .center {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.contentsGravity = .center
+            CATransaction.commit()
+        }
         (UIApplication.shared.delegate as? AppDelegate)?.notifyWindowLayoutChanged()
     }
 

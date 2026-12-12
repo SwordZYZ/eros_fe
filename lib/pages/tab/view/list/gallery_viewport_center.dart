@@ -41,6 +41,7 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
   double? _lower;
   double? _upper;
   int _layoutCorrections = 0;
+  bool _alignedInLayout = false;
 
   List<_Card> _measureCards(RenderBox pane) => [
     for (final card in _cards)
@@ -67,6 +68,10 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
 
   void _update() {
     if (widget.isDividerDragging) return;
+    // Once layout aligned the anchor, skip measuring every cached card.
+    // After resizing ends the anchor is cleared and we sample again.
+    final anchor = _anchor;
+    if (anchor != null && _alignedInLayout) return;
     final pane = context.findRenderObject();
     final position = _position;
     if (pane is! RenderBox ||
@@ -81,7 +86,6 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
     final visible = cards.where(
       (card) => card.rect.overlaps(Offset.zero & pane.size),
     );
-    final anchor = _anchor;
     if (anchor == null) {
       final center = pane.size.center(Offset.zero);
       _Card? closest;
@@ -153,15 +157,15 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
     _jump(position, guess);
   }
 
-  double? _dragCorrection(
+  double? _layoutCorrection(
     RenderSliverWaterfallFlow sliver,
     int itemCount,
     String? Function(int) galleryIdAt,
   ) {
     final anchor = _anchor;
     final position = _position;
-    if (!widget.isDividerDragging ||
-        anchor == null ||
+    _alignedInLayout = false;
+    if (anchor == null ||
         position == null ||
         !position.hasContentDimensions ||
         position.isScrollingNotifier.value ||
@@ -221,7 +225,11 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
       target = math.min(target, math.max(position.minScrollExtent, end));
     }
     final correction = target - pixels;
-    if (!correction.isFinite || correction.abs() < 0.5) return null;
+    if (!correction.isFinite) return null;
+    if (correction.abs() < 0.5) {
+      _alignedInLayout = anchor.index >= firstIndex && anchor.index <= lastIndex;
+      return null;
+    }
     _layoutCorrections++;
     return correction;
   }
@@ -255,6 +263,7 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
     _anchor ??= _stable;
     _attempts = 0;
     _layoutCorrections = 0;
+    _alignedInLayout = false;
     _lower = _upper = null;
     _scheduleFinish();
   }
@@ -277,6 +286,7 @@ class _GalleryViewportCenterState extends State<GalleryViewportCenter> {
     }
     _attempts = 0;
     _layoutCorrections = 0;
+    _alignedInLayout = false;
     _lower = _upper = null;
     _scheduleFinish();
     _schedule();
@@ -422,7 +432,7 @@ class _RenderGalleryViewportMasonry extends RenderProxySliver {
         geometry?.scrollOffsetCorrection != null) {
       return;
     }
-    final correction = viewport?._dragCorrection(
+    final correction = viewport?._layoutCorrection(
       sliver,
       itemCount,
       galleryIdAt,

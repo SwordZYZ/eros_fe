@@ -97,6 +97,74 @@ void main() {
     );
   }
 
+  testWidgets('large masonry aligns the anchor on each window resize frame', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 680);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final scroll = ScrollController(initialScrollOffset: 7900);
+    addTearDown(scroll.dispose);
+    const count = 260;
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: GalleryViewportCenter(
+          child: CustomScrollView(
+            controller: scroll,
+            slivers: [
+              GalleryViewportMasonry(
+                itemCount: count,
+                galleryIdAt: (index) => '$index',
+                sliver: SliverWaterfallFlow(
+                  gridDelegate:
+                      const SliverWaterfallFlowDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 2,
+                        mainAxisSpacing: 2,
+                      ),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => GalleryViewportCard(
+                      key: ValueKey(index),
+                      gid: '$index',
+                      index: index,
+                      child: AspectRatio(aspectRatio: 0.8 + 0.1 * (index % 7)),
+                    ),
+                    childCount: count,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // The center lies in the gutter. Resolve ties by index, as the viewport does.
+    const y = 340.0;
+    final card = find.byType(GalleryViewportCard).evaluate().firstWhere((
+      element,
+    ) {
+      final rect = tester.getRect(find.byWidget(element.widget));
+      return rect.top <= y && y <= rect.bottom;
+    });
+    final original = find.byKey(card.widget.key!);
+    final before = tester.getRect(original);
+    final fraction = (y - before.top) / before.height;
+    for (final width in [392, 396, 402, 410, 398, 390]) {
+      tester.view.physicalSize = Size(width.toDouble(), 680);
+      await tester.pump(const Duration(milliseconds: 16));
+      final rect = tester.getRect(original);
+      expect(
+        rect.top + fraction * rect.height,
+        closeTo(y, 1.0),
+        reason: 'first frame at width $width',
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('gallery retains its midpoint through a shorter window', (
     tester,
   ) async {
