@@ -94,6 +94,9 @@ fonts/OpenMoji-Color.ttf
 *.ipa
 /MERGE_REVIEW_*.md
 
+# Local-only development and debugging tools
+/local_tools/
+
 # Local development and agent instructions
 /AGENTS.md
 /docs/agent-roles.md
