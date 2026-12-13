@@ -16,6 +16,9 @@ import 'package:eros_fe/network/request.dart';
 import 'package:eros_fe/network/session_cookies.dart';
 import 'package:eros_fe/pages/login/controller/login_controller.dart';
 import 'package:eros_fe/utils/logger.dart';
+import 'package:eros_fe/route/app_pages.dart';
+import 'package:eros_fe/route/routes.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart' hide Response;
 
@@ -387,6 +390,73 @@ void main() {
     final failed = expectLater(request, throwsA(anything));
     expect(await firstRecord.timeout(const Duration(seconds: 4)), 0x16);
     await failed;
+  });
+
+  testWidgets('Web login accepts a user or cancellation from the named route', (
+    tester,
+  ) async {
+    final web = AppPages.routes.firstWhere((p) => p.name == EHRoutes.webLogin);
+    await tester.pumpWidget(
+      GetCupertinoApp(
+        initialRoute: '/',
+        getPages: [
+          GetPage(name: '/', page: () => const SizedBox()),
+          web.copy(page: () => const Text('Web login')),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final result in [_user, null]) {
+      final pending = LoginController.openWebLogin();
+      await tester.pumpAndSettle();
+      expect(find.text('Web login'), findsOneWidget);
+      Get.back<User>(result: result);
+      await tester.pumpAndSettle();
+      expect(await pending, result);
+    }
+  });
+
+  test('login diagnostics expose only response categories', () async {
+    final options = RequestOptions(path: '/?secret=hidden');
+    final rejected = Response(
+      requestOptions: options,
+      statusCode: 403,
+      data: 'hidden',
+    );
+    final error = DioException(
+      requestOptions: options,
+      response: rejected,
+      message: 'hidden',
+    );
+    expect(loginErrorCode(error), 'http403');
+    rejected.headers.set('cf-mitigated', 'challenge');
+    expect(loginErrorCode(error), 'challenge');
+    expect(loginErrorCode(Exception('hidden')), 'unexpected');
+    final previous = globalDioConfig;
+    addTearDown(() => globalDioConfig = previous);
+    globalDioConfig = DioHttpConfig(
+      interceptors: [
+        InterceptorsWrapper(
+          onRequest: (o, h) {
+            expect(o.headers['cookie'], isNull);
+            expect(o.followRedirects, isFalse);
+            h.resolve(
+              Response(
+                requestOptions: o,
+                statusCode: 200,
+                headers: rejected.headers,
+              ),
+              true,
+            );
+          },
+        ),
+      ],
+    );
+    await expectLater(
+      userLogin('synthetic', 'synthetic'),
+      throwsA(LoginFailure.challenge),
+    );
+    expect(session.user.value, _user);
   });
 
   test('credential lines are redacted and schema matches the model', () {

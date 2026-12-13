@@ -801,6 +801,26 @@ Future<void> ehDownload({
   }
 }
 
+enum LoginFailure implements Exception {
+  challenge, invalidResult, invalidCredentials, identityUnconfirmed
+}
+
+bool _isChallenge(Response? response) =>
+    response?.headers['cf-mitigated']?.contains('challenge') ?? false;
+
+// Login errors can include request data. Only emit known categories and status.
+String loginErrorCode(Object error) {
+  if (error is LoginFailure) return error.name;
+  if (error is DioException) {
+    if (_isChallenge(error.response)) return LoginFailure.challenge.name;
+    final status = error.response?.statusCode;
+    return status == null ? error.type.name : 'http$status';
+  }
+  if (error is TypeError) return 'type';
+  if (error is FormatException) return 'format';
+  return 'unexpected';
+}
+
 /// Verify against a private, uncached page before replacing the active session.
 Future<User?> verifyLogin(User candidate) async {
   if (!SessionCookies.valid(candidate)) return null;
@@ -810,6 +830,7 @@ Future<User?> verifyLogin(User candidate) async {
       'https://e-hentai.org/mytags',
       options: Options(responseType: ResponseType.plain, followRedirects: false),
     );
+    if (_isChallenge(response)) throw LoginFailure.challenge;
     if (response.statusCode != 200 || response.redirects.isNotEmpty ||
         parseMyTagsUserId(response.data ?? '') != candidate.memberId) {
       return null;
@@ -827,8 +848,6 @@ Future<User?> verifyLogin(User candidate) async {
 Future<User?> userLogin(String username, String passwd) async {
   const String url = 'https://forums.e-hentai.org/index.php';
 
-  DioHttpClient dioHttpClient = DioHttpClient(dioConfig: globalDioConfig);
-
   final FormData formData = FormData.fromMap({
     'UserName': username,
     'PassWord': passwd,
@@ -837,22 +856,25 @@ Future<User?> userLogin(String username, String passwd) async {
     'CookieDate': '365',
   });
 
-  DioHttpResponse httpResponse = await dioHttpClient.post(
-    url,
-    queryParameters: {'act': 'Login', 'CODE': '01'},
-    data: formData,
-    httpTransformer: UserLoginTransformer(),
-    options: Options(extra: {EhCookieInterceptor.passwordLogin: true},
-        headers: {}, followRedirects: false,
-        validateStatus: (status) => status == 200 || status == 302)
-      ..headers?['referer'] =
-          'https://forums.e-hentai.org/index.php?act=Login&CODE=00',
-  );
-
-  if (httpResponse.ok && httpResponse.data is User) {
-    return httpResponse.data as User;
-  } else {
-    throw httpResponse.error ?? HttpException('login error');
+  // Keep authentication out of the shared cache and generic POST error logs.
+  final client = AppDio(dioConfig: globalDioConfig, loginCandidate: kDefUser);
+  try {
+    final response = await client.post(
+      url,
+      queryParameters: {'act': 'Login', 'CODE': '01'},
+      data: formData,
+      options: Options(
+        extra: {EhCookieInterceptor.passwordLogin: true},
+        headers: {'referer': 'https://forums.e-hentai.org/index.php?act=Login&CODE=00'},
+        followRedirects: false,
+        validateStatus: (status) => status == 200 || status == 302,
+      ),
+    );
+    if (_isChallenge(response)) throw LoginFailure.challenge;
+    final parsed = await UserLoginTransformer().parse(response);
+    return parsed.data;
+  } finally {
+    client.close();
   }
 }
 

@@ -5,6 +5,7 @@ import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/network/request.dart';
+import 'package:eros_fe/network/session_cookies.dart';
 import 'package:eros_fe/pages/login/view/login_cookie.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -42,14 +43,14 @@ class LoginController extends GetxController {
       showToast('username or password is empty');
       return;
     }
-    await _login(() async {
+    await _login('password', () async {
       final name = usernameController.text;
       final result = await userLogin(name, passwdController.text);
       return result?.copyWith(username: name.oN);
     });
   }
 
-  Future<void> pressLoginCookie() => _login(() async {
+  Future<void> pressLoginCookie() => _login('cookie', () async {
     final id = idController.text.trim();
     return User(
       username: id.isEmpty ? '' : id[0] + '****',
@@ -63,15 +64,12 @@ class LoginController extends GetxController {
       showToast('Platform not yet supported');
       return;
     }
-    await _login(() async {
+    await _login('web', () async {
       final generation = userController.generation;
       await userController.clearWebCookies();
       if (isClosed || generation != userController.generation) return null;
       try {
-        return await Get.toNamed<User>(
-          EHRoutes.webLogin,
-          preventDuplicates: false,
-        );
+        return await openWebLogin();
       } finally {
         // A cancelled or failed Web login must not prefill the next account.
         if (generation == userController.generation) {
@@ -81,7 +79,19 @@ class LoginController extends GetxController {
     });
   }
 
+  // GetCupertinoApp generates GetPageRoute<dynamic>. A typed push casts
+  // the route before the WebView can open, so check only the returned value.
+  static Future<User?> openWebLogin() async {
+    final result = await Get.toNamed<dynamic>(
+      EHRoutes.webLogin,
+      preventDuplicates: false,
+    );
+    if (result == null || result is User) return result;
+    throw LoginFailure.invalidResult;
+  }
+
   Future<void> _login(
+    String method,
     Future<User?> Function() obtain, {
     bool cookiePage = false,
   }) async {
@@ -89,15 +99,16 @@ class LoginController extends GetxController {
     final generation = userController.generation;
     loadingLogin = true;
     update();
+    var stage = 'start';
     try {
       final next = await obtain();
       if (next == null || isClosed || generation != userController.generation)
         return;
+      if (!SessionCookies.valid(next)) throw LoginFailure.invalidCredentials;
+      stage = 'verify';
       final verified = await verifyLogin(next);
-      if (verified == null) {
-        showToast('Login fail');
-        return;
-      }
+      if (verified == null) throw LoginFailure.identityUnconfirmed;
+      stage = 'session';
       if (isClosed ||
           !await userController.replaceSession(verified, generation))
         return;
@@ -105,8 +116,15 @@ class LoginController extends GetxController {
       asyncGetUserInfo();
       if (!cookiePage) Api.selEhProfile();
       Get.back(result: cookiePage ? true : null);
-    } catch (_) {
-      showToast('Login fail');
+    } catch (error) {
+      if (isClosed || generation != userController.generation) return;
+      final code = loginErrorCode(error);
+      logger.e('Login $method $stage $code');
+      showToast(
+        code == 'challenge' && method == 'password'
+            ? 'Cloudflare · ' + L10n.current.login_web
+            : 'Login fail ($method/$stage/$code)',
+      );
     } finally {
       loadingLogin = false;
       if (!isClosed) update();
