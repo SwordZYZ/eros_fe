@@ -638,6 +638,7 @@ class CoverImg extends StatelessWidget {
       if (imgUrl.isNotEmpty) {
         return Obx(() {
           return EhNetworkImage(
+            retryOnError: !blurHash,
             blurHash: ehSettingService.isGalleryImgBlur.value || blurHash,
             placeholder: (_, __) {
               return Container(

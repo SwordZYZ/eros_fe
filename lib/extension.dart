@@ -628,30 +628,12 @@ extension EhString on String {
   }
 
   String get handleUrl {
-    return _handleThumbUrlToEh;
-  }
-
-  String get _handleThumbUrlToEh {
-    final EhSettingService ehSettingService = Get.find();
-
-    // if (startsWith(RegExp(EHConst.REG_URL_PREFIX_THUMB_EX)) &&
-    //     _ehSettingService.redirectThumbLink) {
-    //   return replaceFirst(
-    //     RegExp(EHConst.REG_URL_PREFIX_THUMB_EX),
-    //     EHConst.URL_PREFIX_THUMB_EH,
-    //   );
-    // }
-
-    if (RegExp(EHConst.REG_URL_THUMB).hasMatch(this) &&
-        contains(EHConst.EX_BASE_HOST) &&
-        ehSettingService.redirectThumbLink) {
-      return replaceFirstMapped(
-        RegExp(EHConst.REG_URL_THUMB),
-        (Match m) => '${EHConst.URL_PREFIX_THUMB_EH}/${m.group(2)}',
-      );
+    final match = EHConst.exWebpCover.firstMatch(this) ??
+        EHConst.exLegacyThumb.firstMatch(this);
+    if (match == null || !Get.find<EhSettingService>().redirectThumbLink) {
+      return this;
     }
-
-    return this;
+    return '${EHConst.URL_PREFIX_THUMB_EH}${match[1]}';
   }
 
   String get gid {

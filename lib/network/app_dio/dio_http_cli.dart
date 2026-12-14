@@ -16,6 +16,11 @@ class DioHttpClient {
 
   late final AppDio _dio;
 
+  // Image callers need the status, headers and transport error before the
+  // generic API error mapping discards them.
+  Future<Response<ResponseBody>> getStream(String uri, Options options) =>
+      _dio.get<ResponseBody>(uri, options: options);
+
   Future<DioHttpResponse> get(String uri,
       {Map<String, dynamic>? queryParameters,
       Options? options,

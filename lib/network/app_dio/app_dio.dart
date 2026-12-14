@@ -158,6 +158,8 @@ class AppDio with DioMixin implements Dio {
     // }
 
     interceptors.add(PrettyDioLogger(
+      // Stream URLs can contain private image paths and signed query strings.
+      filter: (options, _) => options.responseType != ResponseType.stream,
       requestHeader: false,
       requestBody: false,
       responseHeader: false,

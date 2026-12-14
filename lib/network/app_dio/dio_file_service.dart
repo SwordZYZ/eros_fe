@@ -13,8 +13,6 @@ import 'package:get/get.dart' hide Response;
 import 'package:shared_storage/shared_storage.dart' as ss;
 
 import '../../network/app_dio/dio_http_cli.dart';
-import '../../network/app_dio/http_response.dart';
-import '../../network/app_dio/http_transformer.dart';
 
 /// 实现 Dio 的 FileService， 用于 Flutter Cache Manager
 class DioFileService extends FileService {
@@ -38,33 +36,80 @@ class DioFileService extends FileService {
     String url, {
     Map<String, String>? headers,
   }) async {
-    DioHttpClient dioHttpClient = DioHttpClient(dioConfig: globalDioConfig);
-    final options = CacheOptions(
-      policy: CachePolicy.request,
-      store: MemCacheStore(),
-    ).toOptions()
-      ..headers = headers
-      ..responseType = ResponseType.stream;
+    final client = DioHttpClient(dioConfig: globalDioConfig);
+    final options =
+        CacheOptions(
+            policy: CachePolicy.request,
+            store: MemCacheStore(),
+          ).toOptions()
+          ..headers = {
+            ...?headers,
+            // The EX image host checks the site origin. Never send the gallery
+            // path, token or session cookies to the image host.
+            if (EHConst.exWebpCover.hasMatch(url))
+              HttpHeaders.refererHeader: '${EHConst.EX_BASE_URL}/',
+          }
+          ..responseType = ResponseType.stream
+          ..receiveDataWhenStatusError = false
+          ..validateStatus = (status) => const {200, 202, 304}.contains(status);
 
-    final res = await dioHttpClient.get(
-      url,
-      // options: Options(
-      //   headers: headers,
-      //   responseType: ResponseType.stream,
-      // ),
-      options: options,
-      httpTransformer: HttpTransformerBuilder(
-        (response) {
-          return DioHttpResponse.success(response);
-        },
-      ),
-    );
-
-    if (res.data == null) {
-      throw Exception('Response is null');
+    try {
+      final response = await client.getStream(url, options);
+      final type = _mediaType(response);
+      // A proxy or a login challenge can return HTML with a successful status.
+      // Keep untyped binary responses and conditional cache hits working.
+      if (response.statusCode != 304 &&
+          (type.startsWith('text/') ||
+              type == 'application/json' ||
+              type == 'application/xhtml+xml')) {
+        await response.data?.stream.listen(null).cancel();
+        throw _failure(response.realUri, response, 'notImage');
+      }
+      return DioGetResponse(response);
+    } on DioException catch (e) {
+      throw _failure(
+        e.response?.realUri ?? e.requestOptions.uri,
+        e.response,
+        e.type.name,
+      );
     }
+  }
 
-    return DioGetResponse(res.data as Response);
+  static String _mediaType(Response? response) {
+    final value = response?.headers[Headers.contentTypeHeader]?.firstOrNull;
+    return value?.split(';').first.trim().toLowerCase() ?? 'unknown';
+  }
+
+  static HttpException _failure(Uri uri, Response? response, String reason) {
+    final host = switch (uri.host) {
+      'exhentai.org' ||
+      's.exhentai.org' ||
+      'e-hentai.org' ||
+      'ehgt.org' => uri.host,
+      _ => uri.host.endsWith('.hath.network') ? 'hath.network' : 'other',
+    };
+    final type = _mediaType(response);
+    final safeType =
+        const {
+          'text/html',
+          'text/plain',
+          'application/json',
+          'application/xhtml+xml',
+          'image/jpeg',
+          'image/png',
+          'image/webp',
+          'image/gif',
+          'image/avif',
+          'application/octet-stream',
+          'unknown',
+        }.contains(type)
+        ? type
+        : 'other';
+    final message =
+        'Image request failed host=$host '
+        'status=${response?.statusCode ?? '-'} type=$safeType reason=$reason';
+    loggerSimpleOnlyFile.e(message);
+    return HttpException(message);
   }
 
   Future<FileServiceResponse> loadAsync(int ser) async {

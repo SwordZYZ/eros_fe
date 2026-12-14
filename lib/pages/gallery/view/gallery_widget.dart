@@ -34,6 +34,7 @@ class CoveTinyImage extends StatelessWidget {
         // 圆角
         borderRadius: BorderRadius.circular(4),
         child: EhNetworkImage(
+          retryOnError: true,
           width: 44,
           height: 44,
           fit: BoxFit.cover,
@@ -90,6 +91,7 @@ class CoverImage extends StatelessWidget {
               height: imgHeight,
               width: imgWidth,
               child: EhNetworkImage(
+                retryOnError: true,
                 placeholder: (_, __) {
                   return Container(
                     alignment: Alignment.center,

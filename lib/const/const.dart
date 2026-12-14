@@ -261,10 +261,15 @@ class EHConst {
 
   static const String URL_PREFIX_THUMB_EH = 'https://ehgt.org';
 
-  static const String REG_URL_PREFIX_THUMB_EX = r'https://(.*)?exhentai.org/t';
+  // Current WebP covers have the same /w/ path on both image hosts.
+  static final exWebpCover = RegExp(
+    r'^https://s\.exhentai\.org(/w/\d{2}/\d{3}/\d+-[\w-]+\.webp)$',
+  );
 
-  static const String REG_URL_THUMB =
-      r'(https://.+)/([0-9a-f]{2}/[0-9a-f]{2}/([(0-9a-f]{40})-(\d+)-(\d+)-(\d+)-(\w+)\.(jpg|png|gif))';
+  static final exLegacyThumb = RegExp(
+    r'^https://(?:s\.)?exhentai\.org(?:/t)?'
+    r'(/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{40}-\d+-\d+-\d+-\w+\.(?:jpg|png|gif))$',
+  );
 
   static const String REG_509_URL = r'\.org/.+/509s?\.gif';
 

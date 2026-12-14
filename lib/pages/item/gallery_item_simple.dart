@@ -318,6 +318,7 @@ class CoverImg extends StatelessWidget {
               expand: false,
               isBlur: _isBlur,
               child: EhNetworkImage(
+                retryOnError: true,
                 placeholder: (_, __) {
                   return Container(
                     alignment: Alignment.center,

@@ -13,6 +13,7 @@ class EhNetworkImage extends StatefulWidget {
     this.fit,
     this.placeholder,
     this.errorWidget,
+    this.retryOnError = false,
     this.progressIndicatorBuilder,
     this.httpHeaders,
     this.checkHide = false,
@@ -32,6 +33,7 @@ class EhNetworkImage extends StatefulWidget {
 
   final PlaceholderWidgetBuilder? placeholder;
   final LoadingErrorWidgetBuilder? errorWidget;
+  final bool retryOnError;
   final ProgressIndicatorBuilder? progressIndicatorBuilder;
 
   final bool checkHide;
@@ -45,6 +47,30 @@ class EhNetworkImage extends StatefulWidget {
 
 class _EhNetworkImageState extends State<EhNetworkImage> {
   final EhSettingService ehSettingService = Get.find();
+  int _attempt = 0;
+
+  Widget _retry(BuildContext context, String url, Object error) {
+    return Center(
+      child: CupertinoButton(
+        padding: EdgeInsets.zero,
+        onPressed: () async {
+          // A previous version may have cached an HTML challenge as an image.
+          await CachedNetworkImage.evictFromCache(
+            url,
+            cacheManager: imageCacheManager(),
+          );
+          if (mounted && widget.imageUrl.handleUrl == url) {
+            setState(() => _attempt++);
+          }
+        },
+        child: Icon(
+          CupertinoIcons.refresh,
+          semanticLabel: L10n.of(context).reload_image,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // if (Get.find<EhSettingService>().isSiteEx.value && false) {
@@ -72,13 +98,14 @@ class _EhNetworkImageState extends State<EhNetworkImage> {
     // }
 
     return EhCachedNetworkImage(
+      key: ValueKey(_attempt),
       width: widget.width,
       height: widget.height,
       fit: widget.fit,
       imageUrl: widget.imageUrl.handleUrl,
       httpHeaders: widget.httpHeaders,
       placeholder: widget.placeholder,
-      errorWidget: widget.errorWidget,
+      errorWidget: widget.errorWidget ?? (widget.retryOnError ? _retry : null),
       progressIndicatorBuilder: widget.progressIndicatorBuilder,
       checkPHashHide: widget.checkHide && ehSettingService.enablePHashCheck,
       checkQRCodeHide: widget.checkHide && ehSettingService.enableQRCodeCheck,

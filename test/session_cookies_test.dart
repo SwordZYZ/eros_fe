@@ -8,16 +8,19 @@ import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/common/service/locale_service.dart';
+import 'package:eros_fe/extension.dart';
 import 'package:eros_fe/models/index.dart';
+import 'package:eros_fe/network/api.dart';
+import 'package:eros_fe/network/app_dio/dio_file_service.dart';
 import 'package:eros_fe/network/app_dio/http_config.dart';
 import 'package:eros_fe/network/app_dio/proxy.dart';
 import 'package:eros_fe/network/dio_interceptor/eh_cookie_interceptor/eh_cookie_interceptor.dart';
 import 'package:eros_fe/network/request.dart';
 import 'package:eros_fe/network/session_cookies.dart';
 import 'package:eros_fe/pages/login/controller/login_controller.dart';
-import 'package:eros_fe/utils/logger.dart';
 import 'package:eros_fe/route/app_pages.dart';
 import 'package:eros_fe/route/routes.dart';
+import 'package:eros_fe/utils/logger.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart' hide Response;
@@ -51,6 +54,7 @@ void main() {
   late Dio dio;
   setUp(() {
     Get.testMode = true;
+    Api.cacheOption = CacheOptions(store: MemCacheStore());
     Get.put(LocaleService());
     Get.put<EhSettingService>(_Settings());
     session = Get.put<UserController>(_Session())..user(_user);
@@ -128,6 +132,129 @@ void main() {
       expect(session.user.value, _user);
     },
   );
+
+  const coverPath = '/w/12/345/1234567-Ab_09xYz.webp';
+  const exCover = 'https://s.exhentai.org$coverPath';
+
+  void mockImageRequests(
+    void Function(RequestOptions, RequestInterceptorHandler) handle,
+  ) {
+    final previous = globalDioConfig;
+    addTearDown(() => globalDioConfig = previous);
+    globalDioConfig = DioHttpConfig(
+      interceptors: [InterceptorsWrapper(onRequest: handle)],
+    );
+  }
+
+  test(
+    'WebP covers use the EX origin as Referer only on the direct route',
+    () async {
+      final requests = <RequestOptions>[];
+      mockImageRequests((o, handler) {
+        requests.add(o);
+        handler.resolve(
+          Response<ResponseBody>(
+            requestOptions: o,
+            statusCode: 200,
+            data: ResponseBody.fromBytes([1, 2, 3], 200),
+            headers: Headers.fromMap({
+              'content-type': ['image/webp'],
+            }),
+          ),
+          true,
+        );
+      });
+      for (final redirect in [false, true]) {
+        Get.find<EhSettingService>().redirectThumbLink = redirect;
+        final url = exCover.handleUrl;
+        expect(url, redirect ? 'https://ehgt.org$coverPath' : exCover);
+        expect(url.handleUrl, url);
+        final file = await DioFileService().get(
+          url,
+          headers: {'Cookie': 'stale'},
+        );
+        expect(await file.content.expand((chunk) => chunk).toList(), [1, 2, 3]);
+        final request = requests.last;
+        expect(request.uri.toString(), url);
+        expect(
+          request.headers['referer'],
+          redirect ? isNull : 'https://exhentai.org/',
+        );
+        expect(request.headers['cookie'], isNull);
+        expect(request.headers['user-agent'], isNot('TestUA'));
+        expect(SessionCookies.trusted(request.uri), isFalse);
+      }
+      expect(requests, hasLength(2));
+    },
+  );
+
+  test('only known thumbnail addresses are rewritten', () {
+    Get.find<EhSettingService>().redirectThumbLink = true;
+    for (final url in [
+      'http://s.exhentai.org$coverPath',
+      'https://s.exhentai.org.evil.invalid$coverPath',
+      'https://s.exhentai.org:8443$coverPath',
+      'https://user@s.exhentai.org$coverPath',
+      '$exCover?token=private',
+      'https://example.invalid/?next=$exCover',
+      'https://s.exhentai.org/w/12/345/not-a-cover.webp',
+      'https://s.exhentai.org/other/1234567-abcdefgh.webp',
+      'https://example.hath.network$coverPath',
+    ]) {
+      expect(url.handleUrl, url);
+    }
+    const legacy = 'ab/cd/0123456789abcdef0123456789abcdef01234567-1-2-3-l.jpg';
+    expect(
+      'https://exhentai.org/t/$legacy'.handleUrl,
+      'https://ehgt.org/$legacy',
+    );
+    expect(
+      'https://s.exhentai.org/t/$legacy'.handleUrl,
+      'https://ehgt.org/$legacy',
+    );
+    const fake = 'https://exhentai.org.invalid/t/$legacy';
+    expect(fake.handleUrl, fake);
+  });
+
+  for (final status in [200, 403]) {
+    test(
+      'cover rejects HTTP $status HTML and redacts the URL and body',
+      () async {
+        mockImageRequests((options, handler) {
+          final response = Response<ResponseBody>(
+            requestOptions: options,
+            statusCode: status,
+            data: ResponseBody.fromString('<html>secret</html>', status),
+            headers: Headers.fromMap({
+              'content-type': ['text/html; charset=utf-8'],
+            }),
+          );
+          if (options.validateStatus(status)) {
+            handler.resolve(response, true);
+          } else {
+            handler.reject(
+              DioException.badResponse(
+                statusCode: status,
+                requestOptions: options,
+                response: response,
+              ),
+            );
+          }
+        });
+        final reason = status == 200 ? 'notImage' : 'badResponse';
+        await expectLater(
+          DioFileService().get('https://ehgt.org/private.webp?key=secret'),
+          throwsA(
+            isA<HttpException>().having(
+              (e) => e.message,
+              'diagnostic',
+              'Image request failed host=ehgt.org status=$status type=text/html reason=$reason',
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   test('cross-origin redirect rechecks headers', () async {
     final hosts = <String>[];
