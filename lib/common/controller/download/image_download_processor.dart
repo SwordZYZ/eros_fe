@@ -202,6 +202,9 @@ class ImageDownloadProcessor {
       }
 
       // 否则先请求解析新的图片地址
+      if (sourceIdToUse?.isNotEmpty == true) {
+        traceDownloadRetry('source-switch-request');
+      }
       final GalleryImage imageFetched = await fetchImageInfo(
         preImage.href!,
         itemSer: preImage.ser,
@@ -294,6 +297,9 @@ class ImageDownloadProcessor {
           'gid=$gid, ser=${image.ser}, retryCount=${getReDownloadCount(gid, image.ser)}');
     }
 
+    if (sourceIdToUse?.isNotEmpty == true) {
+      traceDownloadRetry('source-switch-request');
+    }
     final GalleryImage imageFetched = await fetchImageInfo(
       image.href!,
       itemSer: image.ser,
@@ -649,13 +655,6 @@ class ImageDownloadProcessor {
     dState.reDownloadCounts.remove(key);
     dState.imageSourceIds.remove(key);
     logger.t('Reset image retry count: gid=$gid, ser=$ser');
-  }
-
-  /// 清理指定画廊的所有重试计数
-  void clearGalleryReDownloadCounts(int gid) {
-    dState.reDownloadCounts
-        .removeWhere((key, value) => key.startsWith('${gid}_'));
-    logger.d('Cleared all retry counts for gallery: gid=$gid');
   }
 
   /// 判断是否应该使用换源

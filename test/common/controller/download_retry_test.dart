@@ -1,0 +1,256 @@
+import 'package:dio/dio.dart';
+import 'package:eros_fe/common/controller/cache_controller.dart';
+import 'package:eros_fe/common/controller/download/download_monitor.dart';
+import 'package:eros_fe/common/controller/download/download_task_manager.dart';
+import 'package:eros_fe/common/controller/download/gallery_slot_manager.dart'
+    show GallerySlotManager;
+import 'package:eros_fe/common/controller/download/image_download_processor.dart';
+import 'package:eros_fe/common/controller/download_controller.dart'
+    show DownloadController;
+import 'package:eros_fe/common/controller/download_state.dart';
+import 'package:eros_fe/common/service/ehsetting_service.dart';
+import 'package:eros_fe/store/db/entity/gallery_task.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+
+class _Service extends Fake {
+  final onStart = InternalFinalCallback<void>(callback: () {});
+  final onDelete = InternalFinalCallback<void>(callback: () {});
+}
+
+class _Settings extends _Service implements EhSettingService {}
+
+class _Cache extends _Service implements CacheController {}
+
+// Keep the controller's public entry points, without Isar or network requests.
+class _Tasks extends Fake implements DownloadTaskManager {
+  final pauses = <bool>[];
+  final resumes = <int>[];
+
+  @override
+  Future<GalleryTask?> galleryTaskPaused(
+    int gid, {
+    bool silent = false,
+    Function? cancelTimerCallback,
+  }) async {
+    cancelTimerCallback?.call(gid);
+    pauses.add(silent);
+    return null;
+  }
+
+  @override
+  Future<GalleryTask?> galleryTaskUpdateStatus(
+    int gid,
+    TaskStatus status,
+  ) async => null;
+
+  @override
+  Future<void> galleryTaskResume(
+    int gid, {
+    Function? addGalleryTaskCallback,
+  }) async {
+    resumes.add(gid);
+  }
+
+  @override
+  Future<void> galleryTaskRestart(
+    int gid, {
+    Function? addGalleryTaskCallback,
+  }) async {}
+
+  @override
+  Future<GalleryTask?> galleryTaskComplete(
+    int gid, {
+    Function? cancelTimerCallback,
+  }) async => null;
+
+  @override
+  Future<void> removeDownloadGalleryTask({
+    required int gid,
+    bool shouldDeleteContent = true,
+  }) async {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  group('gallery download retries', () {
+    late DownloadController controller;
+    late DownloadState state;
+    late _Tasks tasks;
+    setUp(() {
+      Get.testMode = true;
+      Get.put<EhSettingService>(_Settings());
+      final cache = Get.put<CacheController>(_Cache());
+      controller = DownloadController();
+      state = controller.dState;
+      tasks = _Tasks();
+      controller.taskManager = tasks;
+      controller.imageProcessor = ImageDownloadProcessor(state, cache);
+      controller.downloadMonitor = DownloadMonitor(state);
+      controller.gallerySlotManager = GallerySlotManager(
+        maxConcurrentGalleries: 1,
+        onStartGallery: (_) => fail('unexpected download'),
+        onUpdateStatus: controller.galleryTaskUpdateStatus,
+      );
+      for (final gid in [1, 10]) {
+        state.quickRestartCounts[gid] = 3;
+        state.receivedBytes[gid] = 500;
+        state.lastCounts[gid] = [0, 500];
+        state.noSpeed[gid] = 30;
+        state.downloadSpeeds[gid] = '500 B';
+        state.downloadCounts['${gid}_2'] = 500;
+        state.reDownloadCounts['${gid}_2'] = 2;
+        state.imageSourceIds['${gid}_2'] = 'source';
+      }
+    });
+    tearDown(() {
+      Get.reset();
+    });
+
+    void expectClean({required bool active}) {
+      expect(state.quickRestartCounts, {if (active) 1: 0, 10: 3});
+      expect(state.receivedBytes, {10: 500});
+      expect(state.lastCounts, {
+        10: [0, 500],
+      });
+      expect(state.noSpeed, {10: 30});
+      expect(state.downloadSpeeds, {10: '500 B'});
+      expect(state.downloadCounts, {'10_2': 500});
+      expect(state.reDownloadCounts, {'10_2': 2});
+      expect(state.imageSourceIds, {'10_2': 'source'});
+    }
+
+    void drain() {
+      state.galleryTaskMap[1] = GalleryTask(
+        gid: 1,
+        title: 'test',
+        token: 'test',
+        dirPath: null,
+        fileCount: 2,
+        completCount: 1,
+        status: TaskStatus.running.value,
+      );
+      final token = CancelToken();
+      state.cancelTokenMap[1] = token;
+      controller.onImageRunDrained(1, token);
+    }
+
+    testWidgets(
+      'three quick restarts then pause, even across automatic recovery',
+      (tester) async {
+        state.quickRestartCounts[1] = 0;
+        for (var attempt = 1; attempt <= 3; attempt++) {
+          drain();
+          await tester.pump(kQuickRestartDelay);
+          expect(state.quickRestartCounts[1], attempt);
+          expect(tasks.resumes, hasLength(attempt));
+        }
+        // Trigger the actual stall timer with a full window of zero speed.
+        state.cancelTokenMap[1] = CancelToken();
+        state.lastCounts[1] = [500, 500];
+        state.noSpeed[1] = kRetryThresholdTime;
+        controller.initDownloadStateChkTimer(1);
+        await tester.pump(const Duration(seconds: kPeriodSeconds));
+        expect(tasks.resumes, hasLength(4));
+        expect(state.receivedBytes[1], 500);
+        expect(state.imageSourceIds['1_2'], 'source');
+        drain();
+        await tester.pump(kQuickRestartDelay);
+        expect(tasks.pauses, [true, true, true, true, false]);
+        expect(tasks.resumes, hasLength(4));
+        expect(state.quickRestartCounts[1], 3);
+        expect(state.errInfoMap[1], contains('缺 1 张'));
+        await controller.galleryTaskResume(1);
+        drain();
+        await tester.pump(kQuickRestartDelay);
+        expect(state.quickRestartCounts[1], 1);
+      },
+    );
+
+    testWidgets('delayed check cannot consume a replacement task retry', (
+      tester,
+    ) async {
+      drain();
+      state.beginDownloadRound(1);
+      state.cancelTokenMap[1] = CancelToken();
+      await tester.pump(kQuickRestartDelay);
+      expectClean(active: true);
+      expect(tasks.pauses, isEmpty);
+    });
+
+    test('manual resume after exhaustion starts a fresh round', () async {
+      await controller.galleryTaskResume(1);
+      expectClean(active: true);
+    });
+
+    test(
+      'delete and recreate the same GID without affecting another gallery',
+      () async {
+        await controller.removeDownloadGalleryTask(gid: 1);
+        expectClean(active: false);
+        state.beginDownloadRound(1);
+        expectClean(active: true);
+        expect(state.tryQuickRestart(1), isTrue);
+        expect(state.quickRestartCounts, {1: 1, 10: 3});
+      },
+    );
+
+    test('completion clears state and redownload starts fresh', () async {
+      await controller.galleryTaskComplete(1);
+      expectClean(active: false);
+      await controller.galleryTaskRestart(1);
+      expectClean(active: true);
+    });
+
+    test('restart discards a previous failed round', () async {
+      await controller.galleryTaskRestart(1);
+      expectClean(active: true);
+    });
+  });
+  test('sample window and cumulative bytes survive single-image retry', () {
+    final state = DownloadState();
+    final monitor = DownloadMonitor(state);
+    for (int i = 0; i <= 20; i++) {
+      state.receivedBytes[1] = i * 300;
+      state.downloadCounts['1_2'] = i.isOdd ? 0 : 300;
+      monitor.updateDownloadSpeed(1);
+    }
+    expect(state.downloadSpeeds[1], '300.00 B');
+    expect(state.lastCounts[1], hasLength(11));
+  });
+  test('stall monitor fires once and clears on progress', () {
+    final state = DownloadState();
+    final monitor = DownloadMonitor(state);
+    final events = <int>[];
+    void tick() {
+      monitor.updateDownloadSpeed(1);
+      monitor.checkDownloadStall(1, onRetryNeededCallback: events.add);
+    }
+
+    for (int i = 0; i < 30; i++) {
+      tick();
+    }
+    expect(events, isEmpty);
+    tick();
+    expect(events, [1]);
+    tick();
+    state.receivedBytes[1] = 500;
+    tick();
+    expect(state.noSpeed[1], 0);
+    expect(events, [1]);
+  });
+  test(
+    'first retry allows switching source, success forgets source for that page',
+    () {
+      final state = DownloadState();
+      final processor = ImageDownloadProcessor(state, _Cache());
+      expect(processor.shouldUseSourceId(1, 2), isFalse);
+      processor.incrementReDownloadCount(1, 2);
+      expect(processor.shouldUseSourceId(1, 2), isTrue);
+      state.imageSourceIds.addAll({'1_2': 'a', '1_3': 'b'});
+      processor.resetReDownloadCount(1, 2);
+      expect(processor.shouldUseSourceId(1, 2), isFalse);
+      expect(state.imageSourceIds, {'1_3': 'b'});
+    },
+  );
+}

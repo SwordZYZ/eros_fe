@@ -67,6 +67,9 @@ void getinit() {
     Get.put(ArchiverDownloadController());
   }
 
+  // Both panes share the download tab. A detail route must not own its controller.
+  Get.put(DownloadViewController(), permanent: true);
+
   debugPrint('getInit');
   Get.put(TabHomeController(), permanent: true);
 
@@ -74,7 +77,6 @@ void getinit() {
   // Get.lazyPut(() => WatchedViewController(), fenix: true);
   Get.lazyPut(() => GalleryViewController(), fenix: true);
   Get.lazyPut(() => HistoryViewController(), fenix: true);
-  Get.lazyPut(() => DownloadViewController(), fenix: true);
   // Get.lazyPut(() => FavoriteViewController(), fenix: true);
   Get.lazyPut(() => TopListViewController(), fenix: true);
   Get.lazyPut(() => FavoriteTabBarController(), fenix: true);

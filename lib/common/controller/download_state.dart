@@ -5,6 +5,7 @@ import 'package:eros_fe/component/quene_task/quene_task.dart';
 import 'package:eros_fe/models/base/eh_models.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
 import 'package:executor/executor.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:get/get.dart';
 
 /// 轮询周期间隔 单位秒
@@ -35,11 +36,18 @@ const Duration kNodeErrorRetryDelay = Duration(milliseconds: 300);
 /// 一轮下载结束仍有缺页时，多久后自动补下
 const Duration kQuickRestartDelay = Duration(seconds: 2);
 
-/// 每个画廊最多自动补下几次，超过后交给停滞检测，避免确实下不了的图片反复重试
+/// 每个画廊最多自动补下几次，用尽后暂停等待手动继续，避免确实下不了的图片反复重试
 const int kMaxQuickRestarts = 3;
 
 // 等待 showKey 的最长时间，超时后不带 showKey 继续下载
 const Duration kShowKeyWaitTimeout = Duration(seconds: 30);
+
+/// 仅在验收构建中输出事件和次数，不记录画廊、地址或凭据。
+void traceDownloadRetry(String event, [int? count]) {
+  if (const bool.fromEnvironment('DOWNLOAD_RETRY_TRACE')) {
+    debugPrint('[download-retry] $event${count == null ? '' : ' count=$count'}');
+  }
+}
 
 class DownloadState {
   DownloadState();
@@ -85,6 +93,34 @@ class DownloadState {
 
   // 每个画廊已自动补下的次数
   final Map<int, int> quickRestartCounts = {};
+
+  /// 新建、手动继续和重新下载开启新一轮，自动恢复沿用当前轮次。
+  void beginDownloadRound(int gid) {
+    clearDownloadRound(gid);
+    quickRestartCounts[gid] = 0;
+    traceDownloadRetry('new-round', 0);
+  }
+
+  bool tryQuickRestart(int gid) {
+    final count = quickRestartCounts[gid] ?? 0;
+    if (count >= kMaxQuickRestarts) {
+      return false;
+    }
+    quickRestartCounts[gid] = count + 1;
+    return true;
+  }
+
+  void clearDownloadRound(int gid) {
+    quickRestartCounts.remove(gid);
+    receivedBytes.remove(gid);
+    lastCounts.remove(gid);
+    noSpeed.remove(gid);
+    downloadSpeeds.remove(gid);
+    final prefix = '${gid}_';
+    downloadCounts.removeWhere((key, _) => key.startsWith(prefix));
+    reDownloadCounts.removeWhere((key, _) => key.startsWith(prefix));
+    imageSourceIds.removeWhere((key, _) => key.startsWith(prefix));
+  }
 
   // 画廊任务额外信息 - 新增
   final Map<int, Map<String, dynamic>> galleryTaskExtraInfo = {};

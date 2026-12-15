@@ -2922,6 +2922,10 @@ void main() {
                 ),
             ]);
           final downloads = Get.find<DownloadViewController>();
+          expect(
+            GetInstance().getInstanceInfo<DownloadViewController>().isPermanent,
+            isTrue,
+          );
           final previousType = downloads.viewType;
           addTearDown(() => downloads.viewType = previousType);
           downloads.viewType = DownloadType.gallery;
@@ -2960,7 +2964,7 @@ void main() {
             of: downloadPage,
             matching: navigationBackButtons,
           ).hitTestable();
-          final menuPosition = listPosition(galleryDownloads, AnimatedList);
+          final menuPosition = listPosition(galleryDownloads, ListView);
           await checkListStatusBar(menuPosition, 'downloads from More');
           await checkMenuPageResize(
             downloadPage, menuPosition, 'downloads from More',
@@ -2973,7 +2977,7 @@ void main() {
           expect(galleryDownloads, findsNothing);
 
           await openSingleHiddenTab(EHRoutes.download);
-          final shortcutPosition = listPosition(galleryDownloads, AnimatedList);
+          final shortcutPosition = listPosition(galleryDownloads, ListView);
           shortcutPosition.jumpTo(400);
           await settleNavigation();
           await checkMenuPageResize(
@@ -2988,7 +2992,8 @@ void main() {
           final downloadTab = bottomTab(downloadLabel);
           await tester.tap(downloadTab);
           await settleNavigation();
-          final galleryPosition = listPosition(galleryDownloads, AnimatedList);
+          expect(Get.find<DownloadViewController>(), same(downloads));
+          final galleryPosition = listPosition(galleryDownloads, ListView);
           await checkListStatusBar(galleryPosition, 'downloads tab');
           await tester.tap(gallerySegment);
           await settleNavigation();
@@ -3010,7 +3015,7 @@ void main() {
           await tester.drag(galleryDownloads, const Offset(0, 60));
           await settleNavigation();
           expect(gallerySegment, findsOneWidget);
-          expect(listPosition(galleryDownloads, AnimatedList), same(galleryPosition));
+          expect(listPosition(galleryDownloads, ListView), same(galleryPosition));
           galleryPosition.jumpTo(400);
           await tester.pump();
           await tester.drag(galleryDownloads, const Offset(0, -250));

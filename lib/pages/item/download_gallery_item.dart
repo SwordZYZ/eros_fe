@@ -85,13 +85,11 @@ class DownloadGalleryItem extends GetView<DownloadViewController> {
   const DownloadGalleryItem({
     super.key,
     required this.galleryTask,
-    required this.taskIndex,
     this.speed,
     this.errInfo,
   });
 
   final GalleryTask galleryTask;
-  final int taskIndex;
   final String? speed;
   final String? errInfo;
 
@@ -172,7 +170,7 @@ class DownloadGalleryItem extends GetView<DownloadViewController> {
           '${galleryTask.gid}',
         );
       },
-      onLongPress: () => controller.onLongPress(taskIndex, task: galleryTask),
+      onLongPress: () => controller.onGalleryLongPress(galleryTask),
       child: _buildCardItem(context, complete, addTime: addTime),
     );
   }

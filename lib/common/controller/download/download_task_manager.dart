@@ -289,7 +289,6 @@ class DownloadTaskManager {
     Function? restoreTasksWithPathCallback,
     Function? restoreTasksWithSAFCallback,
     Function? onInitCallback,
-    Function? resetDownloadViewAnimationKeyCallback,
   }) async {
     if (getDownloadPathCallback == null) {
       return;
@@ -314,9 +313,6 @@ class DownloadTaskManager {
     if (init) {
       if (onInitCallback != null) {
         Function.apply(onInitCallback, []);
-      }
-      if (resetDownloadViewAnimationKeyCallback != null) {
-        Function.apply(resetDownloadViewAnimationKeyCallback, []);
       }
     }
   }

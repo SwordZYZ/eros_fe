@@ -22,7 +22,6 @@ import 'package:eros_fe/pages/tab/controller/download_view_controller.dart';
 import 'package:eros_fe/store/db/entity/gallery_image_task.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
 import 'package:executor/executor.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as path;
@@ -139,7 +138,7 @@ class DownloadController extends GetxController {
 
     // 先查询任务是否已存在
     final GalleryTask? oriTask =
-        await isarHelper.findGalleryTaskByGidIsolate(gid ?? -1);
+        await isarHelper.findGalleryTaskByGidIsolate(gid ?? gid0);
     if (oriTask != null) {
       showToast('Download task existed');
       logger.i('$gid 任务已存在');
@@ -181,8 +180,8 @@ class DownloadController extends GetxController {
 
     logger.d('add NewTask ${galleryTask.toString()}');
     isarHelper.putGalleryTaskIsolate(galleryTask, replaceOnConflict: false);
+    dState.beginDownloadRound(galleryTask.gid);
     dState.galleryTaskMap[galleryTask.gid] = galleryTask;
-    downloadViewAnimateListAdd();
     showToast('${galleryTask.gid} Download task start');
 
     // 使用_addGalleryTask添加到槽位管理器
@@ -195,23 +194,15 @@ class DownloadController extends GetxController {
     );
   }
 
-  void downloadViewAnimateListAdd() {
-    if (Get.isRegistered<DownloadViewController>()) {
-      Get.find<DownloadViewController>().animateGalleryListAddTask();
-    }
-  }
-
   /// 更新任务为已完成
   Future<GalleryTask?> galleryTaskComplete(int gid) async {
     logger.d('画廊任务完成: gid=$gid');
+    dState.clearDownloadRound(gid);
     final task = await taskManager.galleryTaskComplete(
       gid,
       cancelTimerCallback: _cancelDownloadStateChkTimer,
     );
     _updateDownloadView(['DownloadGalleryItem_$gid']);
-
-    // 清理该画廊的所有重试计数
-    imageProcessor.clearGalleryReDownloadCounts(gid);
 
     // 通知槽位管理器状态变化
     logger.d('通知槽位管理器画廊任务完成: gid=$gid');
@@ -241,8 +232,13 @@ class DownloadController extends GetxController {
     return task;
   }
 
-  /// 恢复任务
-  Future<void> galleryTaskResume(int gid) async {
+  /// 用户手动继续时重新获得三次补下机会。
+  Future<void> galleryTaskResume(int gid) {
+    dState.beginDownloadRound(gid);
+    return _resumeGalleryTask(gid);
+  }
+
+  Future<void> _resumeGalleryTask(int gid) async {
     logger.d('画廊任务恢复: gid=$gid');
 
     // 先标记为enqueued，确保槽位管理器能正确处理此任务
@@ -280,6 +276,8 @@ class DownloadController extends GetxController {
 
     // 取消该任务的计时器
     _cancelDownloadStateChkTimer(gid);
+
+    dState.beginDownloadRound(gid);
 
     // 调用taskManager执行任务重启
     loggerSimple.d('执行任务重启: gid=$gid');
@@ -335,8 +333,8 @@ class DownloadController extends GetxController {
     required int gid,
     bool shouldDeleteContent = true,
   }) async {
-    // 清理该画廊的所有重试计数
-    imageProcessor.clearGalleryReDownloadCounts(gid);
+    _cancelDownloadStateChkTimer(gid);
+    dState.clearDownloadRound(gid);
 
     await taskManager.removeDownloadGalleryTask(
       gid: gid,
@@ -441,6 +439,7 @@ class DownloadController extends GetxController {
     List<GalleryImage>? images,
   }) {
     logger.d('添加画廊任务: gid=${galleryTask.gid}, 标题=${galleryTask.title}');
+    dState.quickRestartCounts.putIfAbsent(galleryTask.gid, () => 0);
     dState.taskCancelTokens[galleryTask.gid] = TaskCancelToken();
     final showKey = galleryTask.showKey;
     if (showKey != null) {
@@ -512,7 +511,8 @@ class DownloadController extends GetxController {
   }
 
   // 根据gid初始化下载任务计时器
-  void _initDownloadStateChkTimer(int gid) {
+  @visibleForTesting
+  void initDownloadStateChkTimer(int gid) {
     logger.d('初始化下载计时器: gid=$gid');
 
     // 直接提供回调函数，取代download_monitor内部默认实现
@@ -542,11 +542,11 @@ class DownloadController extends GetxController {
             onRetryNeededCallback: (int gid) {
               logger.d('检测到下载停滞，正在重试 gid:$gid, 时间:${DateTime.now()}');
 
-              // 执行重试
-              Future<void>(() => galleryTaskPaused(gid, silent: true))
-                  .then(
-                      (_) => Future.delayed(const Duration(microseconds: 1000)))
-                  .then((_) => galleryTaskResume(gid));
+              traceDownloadRetry('stall', dState.quickRestartCounts[gid]);
+              final token = dState.cancelTokenMap[gid];
+              if (token != null) {
+                _resumeAutomatically(gid, token);
+              }
             },
           );
 
@@ -607,7 +607,6 @@ class DownloadController extends GetxController {
       restoreTasksWithPathCallback: restoreGalleryTasksWithPath,
       restoreTasksWithSAFCallback: restoreGalleryTasksWithSAF,
       onInitCallback: onInit,
-      resetDownloadViewAnimationKeyCallback: resetDownloadViewAnimationKey,
     );
   }
 
@@ -682,7 +681,7 @@ class DownloadController extends GetxController {
 
     // 初始化下载计时控制
     // logger.d('初始化下载计时器: gid=${galleryTask.gid}');
-    _initDownloadStateChkTimer(galleryTask.gid);
+    initDownloadStateChkTimer(galleryTask.gid);
 
     final List<GalleryImageTask> imageTasksOri =
         await isarHelper.findImageTaskAllByGidIsolate(galleryTask.gid);
@@ -740,7 +739,7 @@ class DownloadController extends GetxController {
     void releasePending() {
       pendingInRun--;
       if (pendingInRun <= 0) {
-        _onImageRunDrained(galleryTask.gid, cancelToken);
+        onImageRunDrained(galleryTask.gid, cancelToken);
       }
     }
 
@@ -779,6 +778,7 @@ class DownloadController extends GetxController {
             .timeout(kShowKeyWaitTimeout, onTimeout: () => false);
         if (gotShowKey != true) {
           logger.w('等待showKey超时，不再等待: gid=${galleryTask.gid}, index=$index');
+          traceDownloadRetry('showKey-timeout');
           waitForShowKey = false;
         }
         logger.d(
@@ -909,6 +909,7 @@ class DownloadController extends GetxController {
 
         // 图片节点连不上（握手失败、连接被重置、超时）时，等待没有意义，立即换源；
         // 其他错误按 2、4、8、16 秒退避
+        traceDownloadRetry('image-retry', attempt + 1);
         final delay = _isNodeConnectionError(e)
             ? kNodeErrorRetryDelay
             : kImageRetryBaseDelay * (1 << attempt);
@@ -942,13 +943,14 @@ class DownloadController extends GetxController {
 
   /// 本轮图片任务全部结束后调用：如果还有图片没下完，稍等片刻后重新开始本画廊，
   /// 把失败的图片补下，而不是等停滞检测（约 40 秒无速度）兜底
-  void _onImageRunDrained(int gid, CancelToken cancelToken) {
+  @visibleForTesting
+  void onImageRunDrained(int gid, CancelToken cancelToken) {
     if (cancelToken.isCancelled) {
       return;
     }
     // 完成回调是异步写库的，稍等一下再判断是否真的有缺页
     Future<void>.delayed(kQuickRestartDelay, () async {
-      if (cancelToken.isCancelled) {
+      if (cancelToken.isCancelled || dState.cancelTokenMap[gid] != cancelToken) {
         return;
       }
       final task = dState.galleryTaskMap[gid];
@@ -959,8 +961,8 @@ class DownloadController extends GetxController {
       if (missing <= 0) {
         return;
       }
-      final restarted = dState.quickRestartCounts[gid] ?? 0;
-      if (restarted >= kMaxQuickRestarts) {
+      if (!dState.tryQuickRestart(gid)) {
+        traceDownloadRetry('paused-at-limit', kMaxQuickRestarts);
         // 换源也下不了的图片（常见于这些图片只存在于当前网络连不上的节点上，
         // 换源只会在这几个节点之间来回切换），继续重试只会一直显示 0 速度。
         // 暂停任务并显示缺页数，让出下载槽位，用户可稍后手动继续
@@ -969,12 +971,23 @@ class DownloadController extends GetxController {
         _updateErrInfo(gid, '缺 $missing 张，节点连接失败');
         return;
       }
-      dState.quickRestartCounts[gid] = restarted + 1;
       logger.w(
-          '本轮结束仍缺 $missing 张，立即补下(${restarted + 1}/$kMaxQuickRestarts): gid=$gid');
-      await galleryTaskPaused(gid, silent: true);
-      await galleryTaskResume(gid);
+          '本轮结束仍缺 $missing 张，立即补下(${dState.quickRestartCounts[gid]}/$kMaxQuickRestarts): gid=$gid');
+      traceDownloadRetry('quick-restart', dState.quickRestartCounts[gid]);
+      await _resumeAutomatically(gid, cancelToken);
     });
+  }
+
+  Future<void> _resumeAutomatically(int gid, CancelToken token) async {
+    if (dState.cancelTokenMap[gid] != token || token.isCancelled) {
+      return;
+    }
+    await galleryTaskPaused(gid, silent: true);
+    // 静默暂停会取消本轮请求。等待释放槽位期间，用户可能已删除或重启任务。
+    if (dState.cancelTokenMap[gid] == token &&
+        dState.galleryTaskMap[gid]?.status == TaskStatus.running.value) {
+      await _resumeGalleryTask(gid);
+    }
   }
 
   void _updateErrInfo(int gid, String error) {
@@ -1045,13 +1058,6 @@ class DownloadController extends GetxController {
   void _updateDownloadView([List<Object>? ids]) {
     if (Get.isRegistered<DownloadViewController>()) {
       Get.find<DownloadViewController>().update(ids);
-    }
-  }
-
-  void resetDownloadViewAnimationKey() {
-    if (Get.isRegistered<DownloadViewController>()) {
-      Get.find<DownloadViewController>().animatedGalleryListKey =
-          GlobalKey<AnimatedListState>();
     }
   }
 

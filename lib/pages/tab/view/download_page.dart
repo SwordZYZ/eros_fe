@@ -1,5 +1,4 @@
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/common/controller/download_controller.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/models/download_archiver_task_info.dart';
 import 'package:eros_fe/pages/item/download_archiver_item.dart';
@@ -8,8 +7,6 @@ import 'package:eros_fe/pages/tab/comm.dart';
 import 'package:eros_fe/pages/tab/controller/download_view_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
 import 'package:eros_fe/route/routes.dart';
-import 'package:eros_fe/store/db/entity/gallery_task.dart';
-import 'package:eros_fe/utils/logger.dart';
 import 'package:eros_fe/widget/cupertino/eh_page_scaffold.dart';
 import 'package:eros_fe/widget/cupertino/scroll_to_top_title.dart';
 import 'package:eros_fe/widget/cupertino/window_control_insets.dart';
@@ -436,56 +433,43 @@ class DownloadGalleryView extends StatefulWidget {
 
 class _DownloadGalleryViewState extends State<DownloadGalleryView>
     with AutomaticKeepAliveClientMixin {
-  final DownloadController downloadController = Get.find();
   final DownloadViewController controller = Get.find();
-
-  @override
-  void initState() {
-    super.initState();
-  }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return Obx(() {
-      // controller.galleryTasks更新时，生成新的animatedGalleryListKey，确保列表能刷新
-      // TODO: 会导致任务状态变化时， 列表重新回到顶部
-      // controller.animatedGalleryListKey = GlobalKey<AnimatedListState>();
-      return SafeArea(
-        top: false,
-        bottom: false,
-        child: AnimatedList(
-          key: controller.animatedGalleryListKey,
+    return SafeArea(
+      top: false,
+      bottom: false,
+      child: Obx(() {
+        final tasks = controller.galleryTasks;
+        return ListView.builder(
           controller: widget.scrollController,
           padding: EdgeInsets.only(
             top: context.mediaQueryPadding.top,
             bottom: context.mediaQueryPadding.bottom,
           ),
-          initialItemCount: controller.galleryTasks.length,
-          itemBuilder: downloadItemBuilder,
-        ),
-      );
-    });
+          itemCount: tasks.length,
+          itemBuilder: (context, index) {
+            final task = tasks[index];
+            final gid = task.gid;
+            return GetBuilder<DownloadViewController>(
+              key: ValueKey(gid),
+              id: '${idDownloadGalleryItem}_$gid',
+              builder: (logic) => DownloadGalleryItem(
+                galleryTask: task,
+                speed: logic.downloadSpeedMap[gid],
+                errInfo: logic.errInfoMap[gid],
+              ),
+            );
+          },
+        );
+      }),
+    );
   }
 
   @override
   bool get wantKeepAlive => true;
-}
-
-Widget downloadItemBuilder(
-    BuildContext context, int taskIndex, Animation<double> animation) {
-  return _buildAnimatedListItem(
-    animation,
-    child: _downloadItemBuilder(context, taskIndex),
-  );
-}
-
-Widget downloadDelItemBuilder(
-    BuildContext context, int taskIndex, Animation<double> animation) {
-  return _buildDelAnimatedListItem(
-    animation,
-    child: _downloadItemBuilder(context, taskIndex),
-  );
 }
 
 Widget downloadArchiverItemBuilder(
@@ -504,32 +488,6 @@ Widget downloadArchiverDelItemBuilder(
   );
 }
 
-Widget _downloadItemBuilder(BuildContext context, int taskIndex) {
-  final DownloadViewController controller = Get.find();
-  if (controller.galleryTasks.length - 1 < taskIndex) {
-    return const SizedBox.shrink();
-  }
-
-  final gid = controller.galleryTasks[taskIndex].gid;
-  return GetBuilder<DownloadViewController>(
-    id: '${idDownloadGalleryItem}_$gid',
-    builder: (logic) {
-      logger.t('rebuild DownloadGalleryItem_$gid');
-
-      final GalleryTask taskInfo = logic.galleryTasks[taskIndex];
-      final String? speed = logic.downloadSpeedMap[taskInfo.gid];
-      final String? errInfo = logic.errInfoMap[taskInfo.gid];
-
-      return DownloadGalleryItem(
-        galleryTask: taskInfo,
-        taskIndex: taskIndex,
-        speed: speed,
-        errInfo: errInfo,
-      );
-    },
-  );
-}
-
 Widget _downloadArchiverItemBuilder(BuildContext context, int taskIndex) {
   final DownloadViewController controller = Get.find();
   if (controller.archiverTasks.length - 1 < taskIndex) {
@@ -544,7 +502,7 @@ Widget _downloadArchiverItemBuilder(BuildContext context, int taskIndex) {
           logic.archiverTasks[taskIndex];
       return GestureDetector(
         onLongPress: () =>
-            logic.onLongPress(taskIndex, type: DownloadType.archiver),
+            logic.onArchiverLongPress(taskIndex),
         behavior: HitTestBehavior.opaque,
         child: DownloadArchiverItem(
           archiverTaskInfo: archiveTaskInfo,

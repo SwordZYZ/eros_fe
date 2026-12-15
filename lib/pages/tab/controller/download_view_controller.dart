@@ -34,7 +34,6 @@ enum DownloadType {
 
 typedef FunctionExport = Future Function();
 
-const String idDownloadGalleryView = 'DownloadGalleryView';
 const String idDownloadArchiverView = 'DownloadArchiverView';
 const String idDownloadGalleryItem = 'DownloadGalleryItem';
 const String idDownloadArchiverItem = 'DownloadArchiverItem';
@@ -45,9 +44,6 @@ class DownloadViewController extends GetxController {
   late final ArchiverDownloadController _archiverDownloadController;
 
   final DownloadController _downloadController = Get.find();
-
-  late GlobalKey<AnimatedListState> animatedGalleryListKey =
-      GlobalKey<AnimatedListState>();
 
   final GlobalKey<AnimatedListState> animatedArchiverListKey =
       GlobalKey<AnimatedListState>();
@@ -88,13 +84,7 @@ class DownloadViewController extends GetxController {
   Map<int, GalleryTask> get galleryTaskMap =>
       _downloadController.dState.galleryTaskMap;
 
-  List<GalleryTask> get galleryTasks {
-    final tasks = _downloadController.dState.galleryTasks;
-    tasks.sort((GalleryTask a, GalleryTask b) {
-      return (b.addTime ?? 0) - (a.addTime ?? 0);
-    });
-    return tasks;
-  }
+  List<GalleryTask> get galleryTasks => _downloadController.dState.galleryTasks;
 
   Map<int, String> get downloadSpeedMap =>
       _downloadController.dState.downloadSpeeds;
@@ -213,27 +203,11 @@ class DownloadViewController extends GetxController {
     );
   }
 
-  // Gallery 移除任务
-  void removeGalleryTask(
-    int index, {
-    bool shouldDeleteContent = true,
-  }) {
-    final GalleryTask task = galleryTasks[index];
+  void removeGalleryTask(int gid, {bool shouldDeleteContent = true}) {
     _downloadController.removeDownloadGalleryTask(
-      gid: task.gid,
+      gid: gid,
       shouldDeleteContent: shouldDeleteContent,
     );
-    animatedGalleryListKey.currentState?.removeItem(
-        index,
-        (context, animation) =>
-            downloadDelItemBuilder(context, index, animation));
-    update([idDownloadGalleryView]);
-  }
-
-  void animateGalleryListAddTask() {
-    if (galleryTasks.isNotEmpty) {
-      animatedGalleryListKey.currentState?.insertItem(galleryTasks.length - 1);
-    }
   }
 
   void animateArchiverListAddTask({int? index}) {
@@ -241,21 +215,22 @@ class DownloadViewController extends GetxController {
         ?.insertItem(index ?? archiverTasks.length - 1);
   }
 
-  void onLongPress(
-    int index, {
-    DownloadType type = DownloadType.gallery,
-    GalleryTask? task,
-  }) {
+  void onGalleryLongPress(GalleryTask task) {
     vibrateUtil.medium();
-    _showLongPressSheet(index, type, task: task);
+    _showLongPressSheet(task: task);
+  }
+
+  void onArchiverLongPress(int index) {
+    vibrateUtil.medium();
+    _showLongPressSheet(archiveIndex: index);
   }
 
   /// 长按菜单
-  Future<void> _showLongPressSheet(
-    int taskIndex,
-    DownloadType type, {
+  Future<void> _showLongPressSheet({
     GalleryTask? task,
+    int? archiveIndex,
   }) async {
+    assert((task == null) != (archiveIndex == null));
     final BuildContext context = Get.context!;
 
     await showCupertinoModalPopup<void>(
@@ -268,30 +243,29 @@ class DownloadViewController extends GetxController {
                 },
                 child: Text(L10n.of(context).cancel)),
             actions: <Widget>[
-              if (type == DownloadType.archiver)
+              if (archiveIndex != null)
                 CupertinoActionSheetAction(
                   onPressed: () {
                     Get.back();
-                    openArchiverTaskFile(taskIndex);
+                    openArchiverTaskFile(archiveIndex);
                   },
                   child: Text(
                     L10n.of(context).open_with_other_apps,
                   ),
                 ),
               // gallery重新下载
-              if (type == DownloadType.gallery)
+              if (task != null)
                 CupertinoActionSheetAction(
                   onPressed: () {
                     Get.back();
-                    restartGalleryDownload(task?.gid);
+                    restartGalleryDownload(task.gid);
                   },
                   child: Text(
                     L10n.of(context).redownload,
                   ),
                 ),
               // gallery导出
-              if (type == DownloadType.gallery &&
-                  task?.status == TaskStatus.complete.value)
+              if (task?.status == TaskStatus.complete.value)
                 CupertinoActionSheetAction(
                   onPressed: () {
                     Get.back();
@@ -305,7 +279,13 @@ class DownloadViewController extends GetxController {
               CupertinoActionSheetAction(
                 onPressed: () {
                   Get.back();
-                  _showDeleteSheet(taskIndex, type);
+                  _showDeleteSheet((deleteContent) {
+                    if (task != null) {
+                      removeGalleryTask(task.gid, shouldDeleteContent: deleteContent);
+                    } else {
+                      removeArchiverTask(archiveIndex!, shouldDeleteContent: deleteContent);
+                    }
+                  });
                 },
                 child: Text(
                   L10n.of(context).delete,
@@ -317,7 +297,7 @@ class DownloadViewController extends GetxController {
         });
   }
 
-  Future<void> _showDeleteSheet(int taskIndex, DownloadType type) async {
+  Future<void> _showDeleteSheet(ValueChanged<bool> onDeleteTask) async {
     await showCupertinoModalPopup<void>(
         context: Get.overlayContext!,
         builder: (BuildContext context) {
@@ -332,11 +312,7 @@ class DownloadViewController extends GetxController {
               CupertinoActionSheetAction(
                 onPressed: () {
                   Get.back();
-                  type == DownloadType.archiver
-                      ? removeArchiverTask(taskIndex,
-                          shouldDeleteContent: false)
-                      : removeGalleryTask(taskIndex,
-                          shouldDeleteContent: false);
+                  onDeleteTask(false);
                 },
                 child: Text(
                   L10n.of(context).delete_task_only,
@@ -346,9 +322,7 @@ class DownloadViewController extends GetxController {
               CupertinoActionSheetAction(
                 onPressed: () {
                   Get.back();
-                  type == DownloadType.archiver
-                      ? removeArchiverTask(taskIndex)
-                      : removeGalleryTask(taskIndex);
+                  onDeleteTask(true);
                 },
                 child: Text(
                   L10n.of(context).delete_task_and_content,
@@ -358,50 +332,6 @@ class DownloadViewController extends GetxController {
             ],
           );
         });
-  }
-
-  Future<void> _showDeleteDialog(int taskIndex, DownloadType type) async {
-    return showCupertinoDialog<void>(
-      context: Get.overlayContext!,
-      barrierDismissible: true,
-      builder: (BuildContext context) {
-        return CupertinoAlertDialog(
-          title: Text(L10n.of(context).delete_task),
-          actions: [
-            CupertinoDialogAction(
-              onPressed: () async {
-                Get.back();
-                type == DownloadType.archiver
-                    ? removeArchiverTask(taskIndex, shouldDeleteContent: false)
-                    : removeGalleryTask(taskIndex, shouldDeleteContent: false);
-              },
-              child: Text(
-                L10n.of(context).delete_task_only,
-                style: const TextStyle(color: CupertinoColors.destructiveRed),
-              ),
-            ),
-            CupertinoDialogAction(
-              onPressed: () async {
-                Get.back();
-                type == DownloadType.archiver
-                    ? removeArchiverTask(taskIndex)
-                    : removeGalleryTask(taskIndex);
-              },
-              child: Text(
-                L10n.of(context).delete_task_and_content,
-                style: const TextStyle(color: CupertinoColors.destructiveRed),
-              ),
-            ),
-            CupertinoDialogAction(
-              onPressed: () async {
-                Get.back();
-              },
-              child: Text(L10n.of(context).cancel),
-            ),
-          ],
-        );
-      },
-    );
   }
 
   Future<void> _showExportSheet({GalleryTask? task}) async {
@@ -696,7 +626,6 @@ class DownloadViewController extends GetxController {
         // await ehDB.galleryTaskDao.insertTask(_task);
         await isarHelper.putGalleryTask(_task, replaceOnConflict: false);
         _downloadController.dState.galleryTaskMap[_task.gid] = _task;
-        animateGalleryListAddTask();
       }
     }*/
   }
@@ -741,12 +670,7 @@ class DownloadViewController extends GetxController {
     if (result != null) {
       final File _file = File(result.files.single.path!);
       await _readTaskInfoFile(_file);
-      _downloadController.initGalleryTasks();
-      update([idDownloadGalleryView]);
-      // await _showRestartAppDialog();
-
-      // 更新 animatedGalleryListKey
-      animatedGalleryListKey = GlobalKey<AnimatedListState>();
+      await _downloadController.initGalleryTasks();
     }
   }
 }
