@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:eros_fe/common/controller/download/gallery_files.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/utils/saf_helper.dart';
@@ -55,29 +56,13 @@ class DownloadPathManager {
     if (saveDirPath.isContentUri) {
       await checkSafPath(saveDownloadPath: true);
 
-      final galleryDirUrl = '${ehSettingService.downloadLocatino}%2F$dirName';
-      final uri = Uri.parse(galleryDirUrl);
-      final exists = await ss.exists(uri) ?? false;
-
-      if (exists) {
-        return galleryDirUrl;
+      final parent = Uri.parse(ehSettingService.downloadLocatino);
+      final folder = await ss.findFile(parent, dirName) ??
+          await ss.createDirectory(parent, dirName).timeout(const Duration(seconds: 30));
+      if (folder == null || folder.isDirectory != true || folder.uri == parent) {
+        throw const FileSystemException('Cannot create gallery directory');
       }
-
-      logger.d('galleryDirUrl $galleryDirUrl');
-      final parentUri = Uri.parse(ehSettingService.downloadLocatino);
-      try {
-        final result = await ss.createDirectory(parentUri, dirName);
-        if (result != null) {
-          return result.uri.toString();
-        } else {
-          showToast('createDirectory failed');
-          throw Exception('createDirectory failed');
-        }
-      } catch (e, s) {
-        logger.e('create Directory failed', error: e, stackTrace: s);
-        showToast('create Directory failed, $galleryDirUrl');
-        rethrow;
-      }
+      return folder.uri.toString();
     } else {
       // 判断下载路径是否存在
       final bool hasExisted = savedDir.existsSync();
@@ -89,6 +74,14 @@ class DownloadPathManager {
     }
   }
 
+  static Uri legacyDownloadTree(String location) {
+    final volume = RegExp(r'^/storage/([^/]+)/(.*)$').firstMatch(location);
+    if (volume != null && volume[1] != 'emulated' && volume[1] != 'self') {
+      return safMakeUri(path: volume[2]!, device: volume[1]!, isTreeUri: true);
+    }
+    return safMakeUri(path: location, isTreeUri: true);
+  }
+
   Future<void> updateCustomDownloadPath() async {
     final customDownloadPath = ehSettingService.downloadLocatino;
     logger.d('customDownloadPath:$customDownloadPath');
@@ -98,7 +91,7 @@ class DownloadPathManager {
       return;
     }
 
-    final uri = safMakeUri(path: customDownloadPath, isTreeUri: true);
+    final uri = legacyDownloadTree(customDownloadPath);
     ehSettingService.downloadLocatino = uri.toString();
     // 这里需要提供一个回调或引用以恢复任务
     // restoreGalleryTasks();
@@ -109,12 +102,9 @@ class DownloadPathManager {
   Future<void> allowMediaScan(bool allow) async {
     final downloadPath = await getGalleryDownloadPath();
 
-    if (Platform.isAndroid) {
-      final uriList = await ss.persistedUriPermissions();
-      logger.d('uriList:\n${uriList?.map((e) => e.toString()).join('\n')}');
-      if (uriList == null || uriList.isEmpty) {
-        logger.e('allowMediaScan uriList is null');
-      }
+    if (downloadPath.isContentUri &&
+        !await const GalleryDocuments().hasGrant(Uri.parse(downloadPath))) {
+      return;
     }
 
     final pathList = <String>[];
@@ -167,36 +157,21 @@ class DownloadPathManager {
 
   Future<void> checkSafPath(
       {String? uri, bool saveDownloadPath = false}) async {
-    if (Platform.isAndroid) {
-      final String checkUri = uri ?? ehSettingService.downloadLocatino;
-      Future<void> openDocumentTree() async {
-        // final uri =
-        //     await ss.openDocumentTree(initialUri: Uri.tryParse(checkUri));
-
-        final uri =
-            await showSAFPermissionRequiredDialog(uri: Uri.parse(checkUri));
-
-        logger.d('uri $uri');
-
-        if (uri != null && saveDownloadPath) {
-          ehSettingService.downloadLocatino = uri.toString();
-        }
-      }
-
-      final uriList = await ss.persistedUriPermissions();
-      if (uriList == null || uriList.isEmpty) {
-        logger.e('persisted uriList is null');
-        await openDocumentTree();
-      } else {
-        if (!uriList.any((element) => element.uri.toString() == checkUri)) {
-          logger.e('uriList not contains $checkUri');
-          await openDocumentTree();
-        }
-      }
-
-      // await showSAFPermissionRequiredDialog(uri: Uri.parse(checkUri));
-
-      // await safCreateDirectory(Uri.parse(checkUri));
+    if (!Platform.isAndroid) {
+      return;
+    }
+    final root = Uri.parse(uri ?? ehSettingService.downloadLocatino);
+    const documents = GalleryDocuments();
+    if (await documents.hasGrant(root)) {
+      return;
+    }
+    final picked = await ss.openDocumentTree(initialUri: root);
+    if (picked == null || (!saveDownloadPath && picked != root) ||
+        !await documents.hasGrant(picked)) {
+      throw const FileSystemException('Missing gallery tree permission');
+    }
+    if (saveDownloadPath) {
+      ehSettingService.downloadLocatino = picked.toString();
     }
   }
 }

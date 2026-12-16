@@ -18,10 +18,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart' hide Response, FormData;
 import 'package:html_unescape/html_unescape.dart';
 import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
-import 'package:mime/mime.dart';
 import 'package:path/path.dart' as path;
 import 'package:share_plus/share_plus.dart';
-import 'package:shared_storage/shared_storage.dart' as ss;
 
 final Api api = Api();
 
@@ -429,56 +427,6 @@ class Api {
     ];
 
     return (await getMoreGalleryInfo(reqGalleryItems, refresh: refresh)).first;
-  }
-
-  // 从ExtendedImage缓存保存图片
-  static Future<String?> saveImageFromExtendedCache({
-    required String imageUrl,
-    required String parentPath,
-    required String fileNameWithoutExtension,
-  }) async {
-    if (!(await cachedImageExists(imageUrl))) {
-      return null;
-    }
-
-    logger.d('fileNameWithoutExtension $fileNameWithoutExtension');
-
-    final imageFile = await getCachedImageFile(imageUrl);
-    if (imageFile == null) {
-      logger.d('not from cache \n$imageUrl');
-      return null;
-    }
-
-    logger.d('from cache \n$imageUrl');
-
-    final bytes = await imageFile.readAsBytes();
-    final mimeType =
-        lookupMimeType(imageFile.path, headerBytes: bytes.take(8).toList());
-    logger.d('mimeType $mimeType');
-    final ext = mimeType?.split('/').last ?? 'jpg';
-    final fileName = '$fileNameWithoutExtension.$ext';
-
-    if (parentPath.isContentUri) {
-      // SAF 方式
-
-      // await safCreateDirectory(Uri.parse(parentPath));
-
-      final result = await ss.createFileAsBytes(
-        Uri.parse(parentPath),
-        mimeType: mimeType ?? '',
-        displayName: fileName,
-        bytes: bytes,
-      );
-      logger.d('save to content:// result ${result?.uri}');
-      return fileName;
-    } else {
-      // 普通方式
-      final toFilePath = path.join(parentPath, fileName);
-      final toFile = File(toFilePath);
-      // write file
-      await toFile.writeAsBytes(bytes);
-      return toFilePath;
-    }
   }
 
   /// 由api获取画廊图片的信息

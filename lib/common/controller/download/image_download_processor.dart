@@ -1,18 +1,20 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:eros_fe/common/controller/cache_controller.dart';
 import 'package:eros_fe/common/controller/download/download_task_manager.dart';
+import 'package:eros_fe/common/controller/download/gallery_files.dart';
 import 'package:eros_fe/common/controller/download_state.dart';
 import 'package:eros_fe/component/exception/error.dart';
 import 'package:eros_fe/index.dart';
-import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/network/request.dart';
 import 'package:eros_fe/store/db/entity/gallery_image_task.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
+import 'package:extended_image/extended_image.dart' show getCachedImageFile;
+import 'package:mime/mime.dart';
 import 'package:path/path.dart' as path;
-import 'package:shared_storage/shared_storage.dart' as ss;
 import 'package:sprintf/sprintf.dart' as sp;
 
 const int _kDefNameLen = 4;
@@ -30,7 +32,12 @@ class ImageDownloadInfo {
 }
 
 class ImageDownloadProcessor {
-  ImageDownloadProcessor(this.dState, this.cacheController);
+  ImageDownloadProcessor(this.dState, this.cacheController,
+      {this.documents = const GalleryDocuments()});
+  final GalleryDocuments documents;
+
+  Future<File?> cachedImage(String url) => getCachedImageFile(url);
+
   final DownloadState dState;
   final CacheController cacheController;
 
@@ -386,105 +393,74 @@ class ImageDownloadProcessor {
     if (placeholder.hasMatch(url)) {
       throw EhError(type: EhErrorType.image509);
     }
-    // 根据url读取缓存 存在的话直接将缓存写文件
-    String? filePath;
-    try {
-      filePath = await Api.saveImageFromExtendedCache(
-        imageUrl: url,
-        parentPath: parentPath,
-        fileNameWithoutExtension: fileNameWithoutExtension,
-      );
-    } catch (e) {
-      logger.e('$e');
-    }
-    if (filePath != null) {
-      await onDownloadCompleteWithFileName?.call(path.basename(filePath));
-      return;
-    }
-
-    // 缓存不存在的话下载
-    String realSaveFullPath = '';
-    String tempSavePath = '';
+    final saf = parentPath.isContentUri;
+    final temp = File(path.join(
+      saf ? path.join(Global.extStoreTempPath, 'temp_download') : parentPath,
+      '.${generateUuidv4()}.part',
+    ));
+    late String name;
     String savePathBuild(Headers headers) {
+      checkDownloadToken(cancelToken);
       if (placeholder.hasMatch(headers.value('uri') ?? '')) {
         throw EhError(type: EhErrorType.image509);
       }
-      final contentDisposition = headers.value('content-disposition');
-      logger.t('contentDisposition $contentDisposition');
-      final filename =
-          contentDisposition?.split(RegExp(r"filename(=|\*=UTF-8'')")).last ??
-              '';
-      final fileNameDecode =
-          Uri.decodeFull(filename).replaceAll('/', '_').replaceAll('"', '');
-
-      late String ext;
-      if (fileNameDecode.isEmpty) {
-        logger.t('url: $url');
-        ext = path.extension(url);
-      } else {
-        logger.t(
-            'fileNameDecode: $fileNameDecode, fileBaseNameNotExt: $fileNameWithoutExtension');
-        ext = path.extension(fileNameDecode);
-      }
-
-      if (parentPath.isContentUri) {
-        // temp save path ,临时下载路径，完成后再复制到SAF路径
-        tempSavePath = path.join(
-          Global.extStoreTempPath,
-          'temp_download',
-          '${generateUuidv4()}_$fileNameWithoutExtension$ext',
-        );
-        logger.t('SAF temp savePath:$tempSavePath');
-        return tempSavePath;
-      } else {
-        realSaveFullPath =
-            path.join(parentPath, '$fileNameWithoutExtension$ext');
-        return realSaveFullPath;
-      }
+      final disposition = headers.value('content-disposition');
+      final filename = disposition?.split(RegExp(r"filename(=|\*=UTF-8'')")).last;
+      final source = filename == null || filename.isEmpty
+          ? Uri.parse(url).path
+          : Uri.decodeFull(filename).replaceAll('"', '');
+      final ext = path.extension(source).replaceAll(RegExp(r'[^0-9a-zA-Z.]'), '');
+      name = '$fileNameWithoutExtension$ext';
+      return temp.path;
     }
 
-    // 调用 request 下载文件
-    await ehDownload(
-      url: url,
-      savePathBuilder: savePathBuild,
-      cancelToken: cancelToken,
-      onDownloadComplete: () async {
-        logger.t('onDownloadComplete');
-
-        if (parentPath.isContentUri && tempSavePath.isNotEmpty) {
-          // read file
-          final File file = File(tempSavePath);
-
-          // 限定 [0-9a-zA-Z]
-          final extension = path
-              .extension(tempSavePath)
-              .replaceAll(RegExp(r'[^0-9a-zA-Z.]'), '');
-
-          logger.t('extension $extension');
-
-          final parentUri = Uri.parse(parentPath);
-
-          // SAF write file
-          final fileName = '$fileNameWithoutExtension$extension';
-
-          final saved = await ss.createFileAsBytes(
-            parentUri,
-            mimeType: '*/*',
-            displayName: fileName,
-            bytes: await file.readAsBytes(),
-          );
-          if (saved == null) {
-            throw const FileSystemException('Cannot save downloaded image');
-          }
-          await file.delete();
-          await onDownloadCompleteWithFileName?.call(fileName);
-        } else {
-          logger.t('normal realSaveFullPath $realSaveFullPath');
-          await onDownloadCompleteWithFileName?.call(path.basename(realSaveFullPath));
+    checkDownloadToken(cancelToken);
+    try {
+      Uint8List? cached;
+      try {
+        final file = await cachedImage(url);
+        cached = await file?.readAsBytes();
+      } on FileSystemException {
+        // The cache can be evicted between lookup and read.
+      }
+      checkDownloadToken(cancelToken);
+      if (cached == null || cached.isEmpty) {
+        await ehDownload(
+          url: url,
+          savePathBuilder: savePathBuild,
+          cancelToken: cancelToken,
+          progressCallback: progressCallback,
+        );
+      } else {
+        final mime = lookupMimeType('', headerBytes: cached.take(16).toList());
+        name = '$fileNameWithoutExtension.${mime?.split('/').last ?? 'jpg'}';
+        if (!saf) {
+          await temp.writeAsBytes(cached, flush: true);
         }
-      },
-      progressCallback: progressCallback,
-    );
+      }
+      checkDownloadToken(cancelToken);
+      final published = await withGalleryDirectory(parentPath, () async {
+        checkDownloadToken(cancelToken);
+        if (saf) {
+          final bytes = cached != null && cached.isNotEmpty
+              ? cached : await temp.readAsBytes();
+          return documents.publish(Uri.parse(parentPath), name, bytes,
+              token: cancelToken);
+        }
+        // No async gap between the ownership check and atomic replacement.
+        temp.renameSync(path.join(parentPath, name));
+        return name;
+      });
+      checkDownloadToken(cancelToken);
+      await onDownloadCompleteWithFileName?.call(published);
+    } finally {
+      // Dio may still be closing this transfer after cancellation.
+      try {
+        await temp.delete();
+      } on PathNotFoundException {
+        // Already renamed or removed by Dio.
+      }
+    }
   }
 
   /// 根据ser获取image信息

@@ -311,6 +311,20 @@ class IsarHelper {
     compute(iPutAllGalleryTasks, galleryTasks);
   }
 
+  // Restore one coherent snapshot. Never replace a live or restarted task
+  // with an older .info left on disk.
+  Future<void> restoreGalleryDownload(
+      GalleryTask task, List<GalleryImageTask> images) async {
+    await isar.writeTxn(() async {
+      if (await isar.galleryTasks.get(task.gid) != null) {
+        return;
+      }
+      await isar.galleryImageTasks.where().gidEqualTo(task.gid).deleteAll();
+      await isar.galleryImageTasks.putAll(images);
+      await isar.galleryTasks.put(task);
+    });
+  }
+
   /// 重下与删除共用同一个事务，避免读到旧的已完成任务和空明细。
   Future<void> resetGalleryDownload(int gid, {GalleryTask? replacement}) async {
     await isar.writeTxn(() async {

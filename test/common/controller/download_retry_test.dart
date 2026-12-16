@@ -11,6 +11,7 @@ import 'package:eros_fe/common/controller/download_controller.dart'
     show DownloadController;
 import 'package:eros_fe/common/controller/download_state.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
+import 'package:eros_fe/component/quene_task/quene_task.dart' show TaskCancelToken;
 import 'package:eros_fe/store/db/entity/gallery_image_task.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -234,7 +235,9 @@ void main() {
     test(
       'delete and recreate the same GID without affecting another gallery',
       () async {
+        state.taskCancelTokens[1] = TaskCancelToken()..cancel();
         await controller.removeDownloadGalleryTask(gid: 1);
+        expect(state.taskCancelTokens.containsKey(1), isFalse);
         expectClean(active: false);
         state.beginDownloadRound(1);
         expectClean(active: true);

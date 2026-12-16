@@ -1,17 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:eros_fe/common/controller/download/gallery_files.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/store/db/entity/gallery_image_task.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
-import 'package:eros_fe/utils/saf_helper.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as path;
-import 'package:saf/saf.dart';
-import 'package:shared_storage/shared_storage.dart' as ss;
 
 class StorageAdapter {
+  StorageAdapter({this.documents = const GalleryDocuments()});
+  final GalleryDocuments documents;
+
   Future<List<GalleryImageTask>> readImageTasks(int gid) =>
       isarHelper.findImageTaskAllByGidIsolate(gid);
 
@@ -40,20 +41,7 @@ class StorageAdapter {
     final infoBytes = Uint8List.fromList(utf8.encode(info));
 
     if (dirPath.isContentUri) {
-      // SAF
-      final infoDomFile = await ss.findFile(Uri.parse(dirPath), '.info');
-      if (infoDomFile != null && await ss.delete(infoDomFile.uri) != true) {
-        throw const FileSystemException('Cannot replace .info');
-      }
-      final saved = await ss.createFileAsBytes(
-        Uri.parse(dirPath),
-        mimeType: 'application/octet-stream',
-        displayName: '.info',
-        bytes: infoBytes,
-      );
-      if (saved?.name != '.info') {
-        throw const FileSystemException('Cannot save .info');
-      }
+      await documents.publish(Uri.parse(dirPath), '.info', infoBytes);
     } else {
       final file = File(path.join(dirPath, '.info'));
       final temp = File('${file.path}.${generateUuidv4()}.tmp');
@@ -71,7 +59,10 @@ class StorageAdapter {
   /// 从.info文件加载任务信息
   Future<void> loadInfoFile(File infoFile, String dirPath) async {
     logger.d('infoFile: ${infoFile.path}');
-    final info = infoFile.readAsStringSync();
+    await loadInfo(await infoFile.readAsString(), dirPath);
+  }
+
+  Future<void> loadInfo(String info, String dirPath) async {
     final infoList =
         info.split('\n').where((element) => element.trim().isNotEmpty).toList();
     if (infoList.length < 2) {
@@ -81,11 +72,12 @@ class StorageAdapter {
     final taskJsonString = infoList[0];
     final imageJsonString = infoList[1];
 
+    late final GalleryTask galleryTask;
+    final galleryImageTaskList = <GalleryImageTask>[];
     try {
-      final galleryTask = GalleryTask.fromJson(
+      galleryTask = GalleryTask.fromJson(
               jsonDecode(taskJsonString) as Map<String, dynamic>)
           .copyWith(dirPath: dirPath);
-      final galleryImageTaskList = <GalleryImageTask>[];
 
       final imageList = jsonDecode(imageJsonString) as List<dynamic>;
       for (final img in imageList) {
@@ -94,67 +86,40 @@ class StorageAdapter {
         galleryImageTaskList.add(galleryImageTask);
       }
 
-      await isarHelper.putAllImageTaskIsolate(galleryImageTaskList);
-      await isarHelper.putGalleryTaskIsolate(galleryTask);
-    } catch (e, stack) {
-      logger.e('$e\n$stack');
+      if (galleryImageTaskList.any((image) => image.gid != galleryTask.gid)) {
+        throw const FormatException('Inconsistent gallery metadata');
+      }
+    } catch (error) {
+      logger.w('Skipping invalid gallery metadata: ${error.runtimeType}');
+      return;
     }
+    await isarHelper.restoreGalleryDownload(galleryTask, galleryImageTaskList);
   }
 
   /// 使用SAF恢复下载任务
-  Future<void> restoreGalleryTasksWithSAF(
-      String currentDownloadPath, Function? loadInfoFileCallback) async {
-    logger.d('restoreGalleryTasksWithSAF $currentDownloadPath');
-    final uri = Uri.parse(currentDownloadPath);
-    final pathSegments = uri.pathSegments;
-    logger.d('pathSegments: \n${pathSegments.join('\n')}');
-
-    if (!pathSegments.last.startsWith('primary:')) {
-      throw Exception('safCacheSingle: $uri not primary');
+  Future<void> restoreGalleryTasksWithSAF(String currentDownloadPath) async {
+    final root = Uri.parse(currentDownloadPath);
+    if (!await documents.hasGrant(root)) {
+      throw const FileSystemException('Missing gallery tree permission');
     }
-
-    final safTreePath = pathSegments.last.replaceFirst('primary:', '');
-    final saf = Saf(safTreePath);
-
-    // 申请Tree权限
-    bool? isGranted = await saf.getDirectoryPermission(isDynamic: true);
-    if (isGranted == null || !isGranted) {
-      await Saf.releasePersistedPermissions();
-      await saf.getDirectoryPermission(isDynamic: false);
-    }
-
-    // await saf.cache();
-
-    final filePaths = await saf.getFilesPath() ?? [];
-    logger.d('filePaths: \n${filePaths.join('\n')}');
-
-    for (final fiPath in filePaths) {
-      final directoryName = path.basename(fiPath);
-      logger.d('directoryName: $directoryName');
-
-      if (directoryName.startsWith('.')) {
+    await for (final directory in documents.children(root)) {
+      if (directory.isDirectory != true || (directory.name?.startsWith('.') ?? true)) {
         continue;
       }
-
-      final subSafPath = path.join(safTreePath, directoryName);
-      final subSaf = Saf(subSafPath);
-
-      final infoFilePath = path.join(fiPath, '.info');
-      final cachePath = await subSaf.singleCache(
-        filePath: infoFilePath,
-        treePath: safTreePath,
-      );
-      logger.d('cachePath: $cachePath');
-      final infoFile = File(cachePath ?? '');
-      if (infoFile.existsSync() && loadInfoFileCallback != null) {
-        await Function.apply(loadInfoFileCallback, [
-          infoFile,
-          safMakeUri(path: fiPath, tree: safTreePath).toString(),
-        ]);
+      final metadata = await documents.find(directory.uri, '.info');
+      if (metadata == null || metadata.isFile != true) {
+        continue;
       }
-      subSaf.clearCache();
+      final bytes = await documents.read(metadata.uri);
+      if (bytes == null) {
+        throw const FileSystemException('Cannot read gallery metadata');
+      }
+      try {
+        await loadInfo(utf8.decode(bytes), directory.uri.toString());
+      } on FormatException {
+        logger.w('Skipping unreadable gallery metadata');
+      }
     }
-    await saf.clearCache();
   }
 
   /// 从文件系统恢复下载任务

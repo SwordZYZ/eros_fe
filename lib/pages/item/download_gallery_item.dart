@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:eros_fe/common/controller/download/gallery_files.dart';
 import 'package:eros_fe/common/controller/download_controller.dart';
 import 'package:eros_fe/common/controller/gallerycache_controller.dart';
 import 'package:eros_fe/common/controller/webdav_controller.dart';
@@ -139,7 +140,7 @@ class DownloadGalleryItem extends GetView<DownloadViewController> {
           pics = imageTasks
               .where((element) =>
                   element.filePath != null && element.filePath!.isNotEmpty)
-              .map((e) => '$dirPath%2F${e.filePath}')
+              .map((e) => galleryDocumentPath(dirPath!, e.filePath!))
               .toList();
         } else {
           pics = imageTasks
@@ -261,7 +262,7 @@ class DownloadGalleryItem extends GetView<DownloadViewController> {
           filePath: (galleryTask.coverImage != null &&
                   galleryTask.coverImage!.isNotEmpty)
               ? (galleryTask.realDirPath?.isContentUri ?? false)
-                  ? '${galleryTask.realDirPath}%2F${galleryTask.coverImage}'
+                  ? galleryDocumentPath(galleryTask.realDirPath!, galleryTask.coverImage!)
                   : path.join(
                       galleryTask.realDirPath ?? '', galleryTask.coverImage)
               : null,

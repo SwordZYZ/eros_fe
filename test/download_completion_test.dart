@@ -1,9 +1,14 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
+import 'package:eros_fe/common/controller/cache_controller.dart';
+import 'package:eros_fe/common/controller/download/gallery_files.dart';
+import 'package:eros_fe/common/controller/download/image_download_processor.dart';
 import 'package:eros_fe/common/controller/download_controller.dart'
     show DownloadController;
+import 'package:eros_fe/common/controller/download_state.dart';
 import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
@@ -13,6 +18,26 @@ import 'package:eros_fe/network/app_dio/pdio.dart';
 import 'package:eros_fe/network/request.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+
+class _Cache extends Fake implements CacheController {}
+
+class _Documents extends GalleryDocuments {
+  bool fail = false;
+  @override
+  Future<String> publish(
+    Uri parent,
+    String name,
+    Uint8List bytes, {
+    CancelToken? token,
+  }) async {
+    expect(bytes, [1, 2, 3, 4]);
+    expect(name, '1.gif');
+    if (fail) {
+      throw const FileSystemException('write failed');
+    }
+    return '1 (2).gif';
+  }
+}
 
 class _Settings extends EhSettingService {
   // Skip preferences and plugin initialization in this networking test.
@@ -76,6 +101,62 @@ void main() {
     globalDioConfig = DioHttpConfig(baseUrl: origin);
   });
 
+  test(
+    'a cancelled transfer cannot truncate or delete the published page',
+    () async {
+      final processor = ImageDownloadProcessor(DownloadState(), _Cache());
+      final token = CancelToken();
+      final file = File('${temp.path}/1.gif')..writeAsBytesSync([9]);
+      List<int>? duringWrite;
+      await expectLater(
+        processor.downloadToPath(
+          '$origin/test.gif',
+          temp.path,
+          '1',
+          cancelToken: token,
+          progressCallback: (_, _) {
+            duringWrite = file.readAsBytesSync();
+            token.cancel();
+          },
+        ),
+        throwsA(isA<Exception>()),
+      );
+      expect(duringWrite, [9]);
+      await processor.downloadToPath('$origin/test.gif', temp.path, '1');
+      expect(await file.readAsBytes(), body);
+      expect(temp.listSync(), hasLength(1));
+    },
+  );
+
+  test('network transfer records only a successful SAF publication', () async {
+    final old = Global.extStoreTempPath;
+    Global.extStoreTempPath = temp.path;
+    addTearDown(() {
+      Global.extStoreTempPath = old;
+    });
+    final docs = _Documents();
+    final processor = ImageDownloadProcessor(
+      DownloadState(),
+      _Cache(),
+      documents: docs,
+    );
+    final recorded = <String>[];
+    Future<void> download() => processor.downloadToPath(
+      '$origin/test.gif',
+      'content://provider/tree/usb/document/usb%2Fgallery',
+      '1',
+      onDownloadCompleteWithFileName: (name) async {
+        recorded.add(name);
+      },
+    );
+    docs.fail = true;
+    await expectLater(download(), throwsA(isA<FileSystemException>()));
+    expect(recorded, isEmpty);
+    docs.fail = false;
+    await download();
+    expect(recorded, ['1 (2).gif']);
+    expect(Directory('${temp.path}/temp_download').listSync(), isEmpty);
+  });
   for (final code in [429, 509]) {
     test('direct image response preserves HTTP $code', () async {
       await expectLater(

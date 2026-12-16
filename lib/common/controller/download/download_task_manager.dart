@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:eros_fe/common/controller/cache_controller.dart';
+import 'package:eros_fe/common/controller/download/gallery_files.dart';
 import 'package:eros_fe/common/controller/download/storage_adapter.dart';
 import 'package:eros_fe/common/controller/download_state.dart';
 import 'package:eros_fe/index.dart';
@@ -64,7 +65,11 @@ class DownloadTaskManager {
     }
     cancelTimerCallback?.call(gid);
     final completed = current.copyWith(status: TaskStatus.complete.value);
-    await storageAdapter.writeTaskInfoFile(completed);
+    await withGalleryDirectory(current.realDirPath ?? '', () async {
+      if (identical(dState.galleryTaskMap[gid], current)) {
+        await storageAdapter.writeTaskInfoFile(completed);
+      }
+    });
     if (!identical(dState.galleryTaskMap[gid], current)) {
       return null;
     }
@@ -215,22 +220,26 @@ class DownloadTaskManager {
     }
 
     dState.galleryTaskMap.remove(gid);
-    await isarHelper.resetGalleryDownload(gid);
+    await withGalleryDirectory(task.realDirPath ?? '', () async {
+      await isarHelper.resetGalleryDownload(gid);
 
-    // 删除文件
-    String? dirPath = task.realDirPath;
-    logger.t('dirPath: $dirPath');
-    if (dirPath != null && shouldDeleteContent) {
-      if (dirPath.isContentUri) {
-        // SAF
-        await ss.delete(Uri.parse(dirPath));
-      } else {
-        final dir = Directory(dirPath);
-        if (await dir.exists()) {
-          await dir.delete(recursive: true);
+      // 删除文件
+      String? dirPath = task.realDirPath;
+      logger.t('dirPath: $dirPath');
+      if (dirPath != null && shouldDeleteContent) {
+        if (dirPath.isContentUri) {
+          // SAF
+          if (await ss.delete(Uri.parse(dirPath)) != true) {
+            throw const FileSystemException('Cannot delete gallery directory');
+          }
+        } else {
+          final dir = Directory(dirPath);
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+          }
         }
       }
-    }
+    });
   }
 
   // 初始化任务列表
@@ -288,7 +297,7 @@ class DownloadTaskManager {
 
     if (init) {
       if (onInitCallback != null) {
-        Function.apply(onInitCallback, []);
+        await Function.apply(onInitCallback, []);
       }
     }
   }

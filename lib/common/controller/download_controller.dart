@@ -7,6 +7,7 @@ import 'package:eros_fe/common/controller/download/download_monitor.dart' as dm;
 import 'package:eros_fe/common/controller/download/download_path_manager.dart';
 import 'package:eros_fe/common/controller/download/download_task_manager.dart'
     as dtm;
+import 'package:eros_fe/common/controller/download/gallery_files.dart';
 import 'package:eros_fe/common/controller/download/gallery_slot_manager.dart';
 import 'package:eros_fe/common/controller/download/image_download_processor.dart';
 import 'package:eros_fe/common/controller/download/storage_adapter.dart';
@@ -52,6 +53,8 @@ class DownloadController extends GetxController {
 
   final EhSettingService ehSettingService = Get.find();
   final CacheController cacheController = Get.find();
+
+  final _deletions = <int, Future<void>>{};
 
   // 新增的委托类实例
   late final DownloadPathManager pathManager;
@@ -103,7 +106,7 @@ class DownloadController extends GetxController {
 
   Future<void> updateCustomDownloadPath() async {
     await pathManager.updateCustomDownloadPath();
-    restoreGalleryTasks();
+    await restoreGalleryTasks(init: true);
   }
 
   /// 切换允许媒体扫描
@@ -134,6 +137,8 @@ class DownloadController extends GetxController {
       token0 = match.group(2)!;
     }
 
+    // The card disappears before recursive deletion has finished.
+    await _deletions[gid ?? gid0];
     // 先查询任务是否已存在
     final GalleryTask? oriTask =
         await isarHelper.findGalleryTaskByGidIsolate(gid ?? gid0);
@@ -145,7 +150,7 @@ class DownloadController extends GetxController {
     }
 
     final String galleryDirName = path.join(
-      '$gid - ${path.split(title).join('_').replaceAll(RegExp(r'[/:*"<>|,?]'), '_')}',
+      '${gid ?? gid0} - ${path.split(title).join('_').replaceAll(RegExp(r'[/:*"<>|,?]'), '_')}',
     );
     String dirPath;
     try {
@@ -377,9 +382,24 @@ class DownloadController extends GetxController {
     required int gid,
     bool shouldDeleteContent = true,
   }) async {
+    final pending = _deletions[gid];
+    if (pending != null) {
+      return pending;
+    }
+    final deletion = _removeGallery(gid, shouldDeleteContent);
+    _deletions[gid] = deletion;
+    try {
+      await deletion;
+    } finally {
+      _deletions.remove(gid);
+    }
+  }
+
+  Future<void> _removeGallery(int gid, bool shouldDeleteContent) async {
     _cancelDownloadStateChkTimer(gid);
     dState.clearDownloadRound(gid);
 
+    dState.taskCancelTokens.remove(gid);
     dState.cancelTokenMap.remove(gid)?.cancel();
     dState.errInfoMap.remove(gid);
     await gallerySlotManager.onGalleryStatusChanged(gid, TaskStatus.paused);
@@ -435,8 +455,13 @@ class DownloadController extends GetxController {
 
     loggerSimple.d(
         '准备添加任务到队列: gid=${galleryTask.gid}, fileCount=${galleryTask.fileCount}, groupCount=$groupCount}');
+    final round = dState.taskCancelTokens[galleryTask.gid];
     dState.queueTask.add(
       ({name}) {
+        if (round != dState.taskCancelTokens[galleryTask.gid] ||
+            round?.isCancelled == true) {
+          return;
+        }
         logger.d('队列执行任务: $name, gid=${galleryTask.gid}');
         _startImageTask(
           galleryTask: galleryTask,
@@ -570,26 +595,45 @@ class DownloadController extends GetxController {
     logger.t('downloadTaskMigration $isMigrationed');
     if (!isMigrationed) {
       logger.d('start download task Migration');
-      await restoreGalleryTasks();
+      try {
+        await restoreGalleryTasks();
+      } catch (error) {
+        // Keep existing tasks usable and retry migration after reauthorization.
+        return;
+      }
       hiveHelper.setDownloadTaskMigration(true);
     }
   }
 
   Future<void> restoreGalleryTasks({bool init = false}) async {
-    await taskManager.restoreGalleryTasks(
-      init: init,
-      getDownloadPathCallback: _getGalleryDownloadPath,
-      restoreTasksWithPathCallback: restoreGalleryTasksWithPath,
-      restoreTasksWithSAFCallback: restoreGalleryTasksWithSAF,
-      onInitCallback: onInit,
-    );
+    try {
+      await taskManager.restoreGalleryTasks(
+        init: init,
+        getDownloadPathCallback: _getGalleryDownloadPath,
+        restoreTasksWithPathCallback: restoreGalleryTasksWithPath,
+        restoreTasksWithSAFCallback: (String root) async {
+          if (init) {
+            await checkSafPath(uri: root);
+          }
+          await storageAdapter.restoreGalleryTasksWithSAF(root);
+        },
+        onInitCallback: _refreshRestoredTasks,
+      );
+    } catch (error) {
+      logger.e('恢复下载失败: ${error.runtimeType}');
+      if (!init) {
+        rethrow;
+      }
+      showToast('恢复失败，请检查下载目录及读写权限');
+    }
   }
 
-  Future<void> restoreGalleryTasksWithSAF(String currentDownloadPath) async {
-    await storageAdapter.restoreGalleryTasksWithSAF(
-      currentDownloadPath,
-      _loadInfoFile,
-    );
+  Future<void> _refreshRestoredTasks() async {
+    final tasks = await isarHelper.findAllGalleryTasksIsolate();
+    for (final task in tasks) {
+      dState.galleryTaskMap.putIfAbsent(task.gid, () => task);
+    }
+    _updateDownloadView();
   }
 
   // 从当前下载目录恢复下载列表数据
@@ -608,10 +652,15 @@ class DownloadController extends GetxController {
     final tasks = await isarHelper.findAllGalleryTasksIsolate();
 
     for (final task in tasks) {
+      final current = dState.galleryTaskMap[task.gid];
       if (task.coverImage == null) {
         await isarHelper.updateGalleryTaskCover(task.gid);
       }
-      await storageAdapter.writeTaskInfoFile(task);
+      await withGalleryDirectory(task.realDirPath ?? '', () async {
+        if (current != null && identical(dState.galleryTaskMap[task.gid], current)) {
+          await storageAdapter.writeTaskInfoFile(task);
+        }
+      });
     }
   }
 

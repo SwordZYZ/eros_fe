@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:archive_async/archive_async.dart';
 import 'package:collection/collection.dart';
 import 'package:eros_fe/common/controller/archiver_download_controller.dart';
+import 'package:eros_fe/common/controller/download/gallery_files.dart';
 import 'package:eros_fe/common/controller/download_controller.dart';
 import 'package:eros_fe/common/controller/gallerycache_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
@@ -518,7 +519,7 @@ class ViewExtController extends GetxController {
         imageTask.filePath!.isNotEmpty &&
         imageTask.status == TaskStatus.complete.value) {
       final filePath = dir.isContentUri
-          ? '$dir%2F${imageTask.filePath}'
+          ? galleryDocumentPath(dir, imageTask.filePath!)
           : path.join(dir, imageTask.filePath!);
 
       return GalleryImage(
