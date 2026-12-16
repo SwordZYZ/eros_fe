@@ -114,6 +114,8 @@ HttpException _parseException(Exception error, {dynamic data}) {
             case 429:
               return BadRequestException(
                   message: 'Too Many Requests', code: errCode);
+            case 509:
+              return Image509Exception();
             case 500:
               return BadServiceException(message: '500', code: errCode);
             case 502:

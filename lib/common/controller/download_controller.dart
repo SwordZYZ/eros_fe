@@ -192,25 +192,48 @@ class DownloadController extends GetxController {
     );
   }
 
-  /// 更新任务为已完成
+  /// 下载明细已提交。收尾失败时保留明细，继续下载时只需重试收尾。
   Future<GalleryTask?> galleryTaskComplete(int gid) async {
-    logger.d('画廊任务完成: gid=$gid');
+    final current = dState.galleryTaskMap[gid];
     dState.clearDownloadRound(gid);
-    final task = await taskManager.galleryTaskComplete(
-      gid,
-      cancelTimerCallback: _cancelDownloadStateChkTimer,
-    );
-    _updateDownloadView(['DownloadGalleryItem_$gid']);
-
-    if (task == null || !identical(dState.galleryTaskMap[gid], task)) {
-      return task;
+    final GalleryTask? task;
+    try {
+      task = await taskManager.galleryTaskComplete(
+        gid,
+        cancelTimerCallback: _cancelDownloadStateChkTimer,
+      );
+    } catch (error) {
+      if (current != null && identical(dState.galleryTaskMap[gid], current)) {
+        logger.e('下载收尾失败: ${error.runtimeType}');
+        await _pauseAfterFailure(gid, '保存下载记录失败，请继续下载');
+      }
+      return null;
     }
-    // 通知槽位管理器状态变化
-    logger.d('通知槽位管理器画廊任务完成: gid=$gid');
-    await gallerySlotManager.onGalleryStatusChanged(gid, TaskStatus.complete);
-    logger.d('槽位管理器处理完成: gid=$gid');
-
+    if (task != null && identical(dState.galleryTaskMap[gid], task)) {
+      await gallerySlotManager.onGalleryStatusChanged(gid, TaskStatus.complete);
+      _updateDownloadView(['DownloadGalleryItem_$gid']);
+    }
     return task;
+  }
+
+  Future<void> _pauseAfterFailure(int gid, String message) async {
+    final token = dState.cancelTokenMap[gid];
+    dState.errInfoMap[gid] = message;
+    try {
+      await taskManager.galleryTaskPaused(
+        gid,
+        cancelTimerCallback: _cancelDownloadStateChkTimer,
+      );
+    } catch (error) {
+      // 暂停先更新内存，即使数据库持续不可用也必须释放槽位。
+      logger.e('保存暂停状态失败: ${error.runtimeType}');
+    } finally {
+      if (dState.cancelTokenMap[gid] == token &&
+          dState.galleryTaskMap[gid]?.status == TaskStatus.paused.value) {
+        await gallerySlotManager.onGalleryStatusChanged(gid, TaskStatus.paused);
+        _updateDownloadView(['DownloadGalleryItem_$gid']);
+      }
+    }
   }
 
   /// 暂停任务
@@ -588,7 +611,7 @@ class DownloadController extends GetxController {
       if (task.coverImage == null) {
         await isarHelper.updateGalleryTaskCover(task.gid);
       }
-      storageAdapter.writeTaskInfoFile(task);
+      await storageAdapter.writeTaskInfoFile(task);
     }
   }
 
@@ -632,8 +655,31 @@ class DownloadController extends GetxController {
     final cancelToken = CancelToken();
     dState.cancelTokenMap[gid] = cancelToken;
 
+    try {
+      await _scheduleImages(galleryTask, cancelToken, groupCount, images);
+    } catch (error) {
+      if (cancelToken.isCancelled) {
+        return;
+      }
+      final limit = downloadLimitCode(error);
+      if (limit != null) {
+        await pauseForDownloadLimit(gid, limit);
+      } else {
+        logger.e('初始化下载失败: ${error.runtimeType}');
+        await _pauseAfterFailure(gid, '加载下载任务失败，请继续下载');
+      }
+    }
+  }
+
+  Future<void> _scheduleImages(
+    GalleryTask galleryTask,
+    CancelToken cancelToken,
+    int? groupCount,
+    List<GalleryImage>? images,
+  ) async {
+    final gid = galleryTask.gid;
     // 已提交且有路径的明细才算完成。每轮独立计数，避免并发快照覆盖新进度。
-    final rows = await isarHelper.findImageTaskAllByGidIsolate(gid);
+    final rows = await storageAdapter.readImageTasks(gid);
     if (cancelToken.isCancelled) {
       return;
     }
@@ -840,18 +886,9 @@ class DownloadController extends GetxController {
         logger.w(
             '下载图片失败: gid=${galleryTask.gid}, ser=$itemSer, attempt=$attempt, error=$e');
 
-        if ((e is EhError && e.type == EhErrorType.image509) ||
-            e is Image509Exception) {
-          show509Toast();
-          _galleryTaskPausedAll();
-          _updateErrInfo(galleryTask.gid, '509');
-          return;
-        }
-
-        if (e is BadRequestException && e.code == 429) {
-          show429Toast();
-          _galleryTaskPausedAll();
-          _updateErrInfo(galleryTask.gid, '429');
+        final limit = downloadLimitCode(e);
+        if (limit != null) {
+          await pauseForDownloadLimit(galleryTask.gid, limit);
           return;
         }
 
@@ -994,14 +1031,50 @@ class DownloadController extends GetxController {
     ));
   }
 
-  // 暂停所有任务
-  void _galleryTaskPausedAll() {
-    for (final task in dState.galleryTasks) {
-      if (task.status != TaskStatus.complete.value) {
-        galleryTaskPaused(task.gid);
-        _updateDownloadView(['DownloadGalleryItem_${task.gid}']);
+  @visibleForTesting
+  static int? downloadLimitCode(Object error) {
+    if (error is Image509Exception ||
+        (error is EhError && error.type == EhErrorType.image509)) {
+      return 509;
+    }
+    final code = switch (error) {
+      DioException e => e.response?.statusCode,
+      BadRequestException e => e.code,
+      BadServiceException e => e.code,
+      _ => null,
+    };
+    return code == 429 || code == 509 ? code : null;
+  }
+
+  /// 在第一次 await 之前清空画廊队列并取消所有活动轮次。
+  /// 批量暂停不能逐个释放槽位，否则等待中的画廊会被提前激活。
+  @visibleForTesting
+  Future<void> pauseForDownloadLimit(int gid, int code) async {
+    final affected = dState.galleryTasks.where((task) =>
+        task.status == TaskStatus.running.value ||
+        task.status == TaskStatus.enqueued.value).toList();
+    gallerySlotManager.resetState();
+    for (final task in affected) {
+      dState.cancelTokenMap[task.gid]?.cancel();
+      _cancelDownloadStateChkTimer(task.gid);
+    }
+    dState.errInfoMap[gid] = '$code';
+    final saves = affected.map((task) async {
+      try {
+        await taskManager.galleryTaskUpdateStatus(task.gid, TaskStatus.paused);
+      } catch (error) {
+        logger.e('保存限流暂停状态失败: ${error.runtimeType}');
+      }
+    }).toList();
+    _updateDownloadView();
+    if (Get.context != null) {
+      if (code == 509) {
+        show509Toast();
+      } else {
+        show429Toast();
       }
     }
+    await Future.wait(saves);
   }
 
   /// 设置同时下载的画廊数

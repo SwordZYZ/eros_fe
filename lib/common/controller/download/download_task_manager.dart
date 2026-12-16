@@ -51,33 +51,33 @@ class DownloadTaskManager {
   final CacheController cacheController = Get.find();
   final StorageAdapter storageAdapter;
 
-  /// 更新任务为已完成
+  Future<void> saveTask(GalleryTask task) => isarHelper.putGalleryTask(task);
+
+  /// 先保存可恢复的明细和主表，最后才向界面发布完成状态。
   Future<GalleryTask?> galleryTaskComplete(
     int gid, {
     Function? cancelTimerCallback,
   }) async {
-    if (dState.galleryTaskMap[gid]?.status == TaskStatus.complete.value) {
+    final current = dState.galleryTaskMap[gid];
+    if (current == null || current.status == TaskStatus.complete.value) {
       return null;
     }
-    logger.t('更新任务为已完成');
-    // 调用传入的回调取消定时器
-    if (cancelTimerCallback != null) {
-      Function.apply(cancelTimerCallback, [gid]);
-    }
-
-    if (!(dState.taskCancelTokens[gid]?.isCancelled ?? true)) {
-      dState.taskCancelTokens[gid]?.cancel();
-    }
-
-    final galleryTask = await galleryTaskUpdateStatus(gid, TaskStatus.complete);
-    if (galleryTask?.status != TaskStatus.complete.value) {
+    cancelTimerCallback?.call(gid);
+    final completed = current.copyWith(status: TaskStatus.complete.value);
+    await storageAdapter.writeTaskInfoFile(completed);
+    if (!identical(dState.galleryTaskMap[gid], current)) {
       return null;
     }
-
-    // 写入任务信息文件
-    await storageAdapter.writeTaskInfoFile(galleryTask);
-
-    return galleryTask;
+    await saveTask(completed);
+    if (!identical(dState.galleryTaskMap[gid], current)) {
+      return null;
+    }
+    dState.galleryTaskMap[gid] = completed;
+    final token = dState.taskCancelTokens[gid];
+    if (token != null && !token.isCancelled) {
+      token.cancel();
+    }
+    return completed;
   }
 
   /// 暂停任务
@@ -190,7 +190,7 @@ class DownloadTaskManager {
       final task = dState.galleryTaskMap[gid];
       if (task != null) {
         loggerSimple.d('保存到数据库: gid=$gid');
-        await isarHelper.putGalleryTask(task);
+        await saveTask(task);
         loggerSimple.d('数据库保存完成: gid=$gid');
       }
       return task;

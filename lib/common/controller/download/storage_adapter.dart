@@ -12,6 +12,9 @@ import 'package:saf/saf.dart';
 import 'package:shared_storage/shared_storage.dart' as ss;
 
 class StorageAdapter {
+  Future<List<GalleryImageTask>> readImageTasks(int gid) =>
+      isarHelper.findImageTaskAllByGidIsolate(gid);
+
   /// 写入元数据文件，用于恢复任务
   Future<void> writeTaskInfoFile(GalleryTask? galleryTask) async {
     if (galleryTask == null) {
@@ -19,7 +22,7 @@ class StorageAdapter {
     }
 
     final imageTaskList =
-        (await isarHelper.findImageTaskAllByGidIsolate(galleryTask.gid))
+        (await readImageTasks(galleryTask.gid))
             .map((e) => e.copyWith(imageUrl: ''))
             .toList();
 
@@ -30,7 +33,7 @@ class StorageAdapter {
 
     final dirPath = galleryTask.realDirPath;
     if (dirPath == null || dirPath.isEmpty) {
-      return;
+      throw const FileSystemException('Missing gallery directory');
     }
 
     final info = '$jsonGalleryTask\n$jsonImageTaskList';
@@ -39,18 +42,29 @@ class StorageAdapter {
     if (dirPath.isContentUri) {
       // SAF
       final infoDomFile = await ss.findFile(Uri.parse(dirPath), '.info');
-      if (infoDomFile?.name != null) {
-        await ss.delete(Uri.parse('$dirPath%2F.info'));
+      if (infoDomFile != null && await ss.delete(infoDomFile.uri) != true) {
+        throw const FileSystemException('Cannot replace .info');
       }
-      ss.createFileAsBytes(
+      final saved = await ss.createFileAsBytes(
         Uri.parse(dirPath),
-        mimeType: '',
+        mimeType: 'application/octet-stream',
         displayName: '.info',
         bytes: infoBytes,
       );
+      if (saved?.name != '.info') {
+        throw const FileSystemException('Cannot save .info');
+      }
     } else {
-      final File infoFile = File(path.join(dirPath, '.info'));
-      infoFile.writeAsString(info);
+      final file = File(path.join(dirPath, '.info'));
+      final temp = File('${file.path}.${generateUuidv4()}.tmp');
+      try {
+        await temp.writeAsBytes(infoBytes, flush: true);
+        await temp.rename(file.path);
+      } finally {
+        if (await temp.exists()) {
+          await temp.delete();
+        }
+      }
     }
   }
 

@@ -381,6 +381,11 @@ class ImageDownloadProcessor {
     Future<void> Function(String)? onDownloadCompleteWithFileName,
     ProgressCallback? progressCallback,
   }) async {
+    // 链接可能来自旧记录或重定向，不能只依赖详情页解析时的检查。
+    final placeholder = RegExp(EHConst.REG_509_URL);
+    if (placeholder.hasMatch(url)) {
+      throw EhError(type: EhErrorType.image509);
+    }
     // 根据url读取缓存 存在的话直接将缓存写文件
     String? filePath;
     try {
@@ -401,6 +406,9 @@ class ImageDownloadProcessor {
     String realSaveFullPath = '';
     String tempSavePath = '';
     String savePathBuild(Headers headers) {
+      if (placeholder.hasMatch(headers.value('uri') ?? '')) {
+        throw EhError(type: EhErrorType.image509);
+      }
       final contentDisposition = headers.value('content-disposition');
       logger.t('contentDisposition $contentDisposition');
       final filename =

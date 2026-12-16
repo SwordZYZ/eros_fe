@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
+import 'package:eros_fe/common/controller/download_controller.dart'
+    show DownloadController;
 import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
@@ -49,7 +51,9 @@ void main() {
     origin = 'http://127.0.0.1:${server.port}';
     server.listen((request) async {
       final response = request.response;
-      if (request.uri.path == '/chunked') {
+      if (request.uri.path == '/429' || request.uri.path == '/509') {
+        response.statusCode = int.parse(request.uri.pathSegments.single);
+      } else if (request.uri.path == '/chunked') {
         response.headers.chunkedTransferEncoding = true;
       } else if (request.uri.path == '/truncated') {
         final socket = await response.detachSocket(writeHeaders: false);
@@ -71,6 +75,19 @@ void main() {
     Api.cacheOption = CacheOptions(store: MemCacheStore());
     globalDioConfig = DioHttpConfig(baseUrl: origin);
   });
+
+  for (final code in [429, 509]) {
+    test('direct image response preserves HTTP $code', () async {
+      await expectLater(
+        ehDownload(url: '$origin/$code', savePath: '${temp.path}/image'),
+        throwsA(
+          predicate<Object>(
+            (e) => DownloadController.downloadLimitCode(e) == code,
+          ),
+        ),
+      );
+    });
+  }
 
   for (final kind in ['known', 'chunked']) {
     test(
