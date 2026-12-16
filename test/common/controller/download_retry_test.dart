@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:eros_fe/common/controller/cache_controller.dart';
 import 'package:eros_fe/common/controller/download/download_monitor.dart';
@@ -193,6 +195,25 @@ void main() {
         expect(state.quickRestartCounts[1], 1);
       },
     );
+
+    testWidgets('waiting for a shared slot does not trigger stall recovery', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      state.imageScheduler.schedule(CancelToken(), () => gate.future);
+      drain();
+      final token = state.cancelTokenMap[1]!;
+      state.imageScheduler.schedule(token, () async {});
+      state.noSpeed[1] = kRetryThresholdTime;
+      controller.initDownloadStateChkTimer(1);
+      await tester.pump(const Duration(seconds: kPeriodSeconds));
+      expect(state.noSpeed[1], 0);
+      expect(tasks.pauses, isEmpty);
+      token.cancel();
+      gate.complete();
+      controller.onClose();
+      await tester.pump(kQuickRestartDelay);
+    });
 
     testWidgets('delayed check cannot consume a replacement task retry', (
       tester,

@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:eros_fe/common/controller/download/gallery_image_scheduler.dart';
 import 'package:eros_fe/component/quene_task/quene_task.dart';
 import 'package:eros_fe/models/base/eh_models.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
-import 'package:executor/executor.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:get/get.dart';
 
@@ -60,7 +60,7 @@ class DownloadState {
 
   final errInfoMap = <int, String>{};
 
-  late Executor executor;
+  final imageScheduler = GalleryImageScheduler();
 
   QueueTask queueTask = QueueTask();
   final Map<int, TaskCancelToken> taskCancelTokens = {};

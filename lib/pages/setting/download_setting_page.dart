@@ -246,8 +246,7 @@ Widget _buildMultiDownloadItem(BuildContext context) {
           final int? result = await showActionSheet(context);
           if (result != null) {
             if (ehSettingService.multiDownload != result) {
-              ehSettingService.multiDownload = result;
-              Get.find<DownloadController>().resetConcurrency();
+              Get.find<DownloadController>().setMultiDownload(result);
             }
           }
         },
@@ -295,8 +294,7 @@ Widget _buildConcurrentGalleriesItem(BuildContext context) {
           final int? result = await showActionSheet(context);
           if (result != null) {
             if (ehSettingService.concurrentGalleries != result) {
-              ehSettingService.concurrentGalleries = result;
-              Get.find<DownloadController>().resetConcurrency();
+              Get.find<DownloadController>().setConcurrentGalleries(result);
             }
           }
         },

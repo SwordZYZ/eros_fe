@@ -20,7 +20,6 @@ import 'package:eros_fe/pages/gallery/controller/gallery_page_controller.dart';
 import 'package:eros_fe/pages/tab/controller/download_view_controller.dart';
 import 'package:eros_fe/store/db/entity/gallery_image_task.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
-import 'package:executor/executor.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as path;
@@ -67,7 +66,7 @@ class DownloadController extends GetxController {
     super.onInit();
     // logger.d(
     //     'DownloadController onInit multiDownload:${ehSettingService.multiDownload}');
-    dState.executor = Executor(concurrency: ehSettingService.multiDownload);
+    dState.imageScheduler.concurrency = ehSettingService.multiDownload;
 
     // 初始化委托类
     storageAdapter = StorageAdapter();
@@ -90,16 +89,16 @@ class DownloadController extends GetxController {
   @override
   void onClose() {
     _cancelDownloadStateChkTimer();
+    for (final token in dState.cancelTokenMap.values) {
+      token.cancel();
+    }
     super.onClose();
   }
 
   Future<void> asyncInit() async {
     await pathManager.updateCustomDownloadPath();
     pathManager.allowMediaScan(ehSettingService.allowMediaScan);
-    await taskManager.initGalleryTasks(
-      addGalleryTaskCallback: _addGalleryTask,
-      downloadTaskMigrationCallback: downloadTaskMigration,
-    );
+    await initGalleryTasks();
   }
 
   Future<void> updateCustomDownloadPath() async {
@@ -367,84 +366,6 @@ class DownloadController extends GetxController {
     );
   }
 
-  void resetConcurrency() {
-    loggerSimple.d('重置并发设置开始');
-
-    // 记录当前正在运行的任务GID列表，用于后续恢复
-    final List<int> runningTaskGids = dState.galleryTasks
-        .where((task) => task.status == TaskStatus.running.value)
-        .map((task) => task.gid)
-        .toList();
-    loggerSimple.d('当前运行中的任务: $runningTaskGids');
-
-    // 重置UI状态，将所有运行中的任务临时标记为入队状态
-    for (final gid in runningTaskGids) {
-      if (dState.galleryTaskMap.containsKey(gid)) {
-        GalleryTask? oldTask = dState.galleryTaskMap[gid];
-        dState.galleryTaskMap[gid] =
-            oldTask!.copyWith(status: TaskStatus.enqueued.value);
-        _updateDownloadView(['DownloadGalleryItem_$gid']);
-      }
-    }
-
-    // 取消所有网络请求
-    for (final ct in dState.cancelTokenMap.values) {
-      if (!ct.isCancelled) {
-        ct.cancel();
-      }
-    }
-    dState.cancelTokenMap.clear();
-
-    // 取消所有计时器
-    _cancelDownloadStateChkTimer();
-
-    // 关闭旧的executor以释放资源
-    loggerSimple.d('关闭旧的executor');
-    try {
-      dState.executor.close();
-      loggerSimple.d('旧的executor已关闭');
-    } catch (e) {
-      loggerSimple.e('关闭executor出错: $e');
-    }
-
-    // 创建新的executor
-    loggerSimple.d('创建新的executor，并发数: ${ehSettingService.multiDownload}');
-    dState.executor = Executor(concurrency: ehSettingService.multiDownload);
-
-    // 设置槽位管理器的并发数
-    loggerSimple.d('设置槽位管理器的并发数: ${ehSettingService.concurrentGalleries}');
-    gallerySlotManager
-        .setMaxConcurrentGalleries(ehSettingService.concurrentGalleries);
-
-    // 清空当前槽位状态和队列
-    gallerySlotManager.resetState();
-
-    // 清除下载缓存信息，确保重新开始不受旧状态影响
-    dState.curComplete.clear();
-    dState.lastCounts.clear();
-    dState.receivedBytes.clear();
-    dState.downloadCounts.clear();
-    dState.noSpeed.clear();
-    dState.downloadSpeeds.clear();
-    dState.preComplete.clear();
-    dState.reDownloadCounts.clear(); // 清理所有重试计数
-    dState.imageSourceIds.clear();
-    dState.quickRestartCounts.clear();
-
-    // 保存数据库中的状态更改
-    for (final gid in runningTaskGids) {
-      if (dState.galleryTaskMap.containsKey(gid)) {
-        isarHelper.putGalleryTask(dState.galleryTaskMap[gid]!);
-      }
-    }
-
-    // 重新初始化所有任务
-    loggerSimple.d('重新初始化所有任务');
-    initGalleryTasks();
-
-    loggerSimple.d('重置并发设置完成');
-  }
-
   void _addAllImages(int gid, List<GalleryImage> galleryImages) {
     for (final GalleryImage image in galleryImages) {
       final int? index = dState.downloadMap[gid]
@@ -559,7 +480,13 @@ class DownloadController extends GetxController {
             periodSeconds: kPeriodSeconds,
           );
 
-          // 检查下载停滞状态
+          // 等待共享图片槽位的时间不算网络停滞。
+          final current = dState.cancelTokenMap[gid];
+          if (current != null && dState.imageScheduler.waitingForSlot(current)) {
+            dState.noSpeed[gid] = 0;
+            _updateDownloadView(['DownloadGalleryItem_$gid']);
+            return;
+          }
           downloadMonitor.checkDownloadStall(
             gid,
             checkMaxCount: kCheckMaxCount,
@@ -801,7 +728,7 @@ class DownloadController extends GetxController {
 
       hasScheduledImage = true;
       pendingInRun++;
-      dState.executor.scheduleTask(() async {
+      dState.imageScheduler.schedule(cancelToken, () async {
         try {
           await _downloadImageWithRetry(
             galleryTask: galleryTask,
@@ -917,19 +844,15 @@ class DownloadController extends GetxController {
             e is Image509Exception) {
           show509Toast();
           _galleryTaskPausedAll();
-          dState.executor.close();
-          resetConcurrency();
           _updateErrInfo(galleryTask.gid, '509');
-          rethrow;
+          return;
         }
 
         if (e is BadRequestException && e.code == 429) {
           show429Toast();
           _galleryTaskPausedAll();
-          dState.executor.close();
-          resetConcurrency();
           _updateErrInfo(galleryTask.gid, '429');
-          rethrow;
+          return;
         }
 
         if (attempt >= kMaxImageRetries) {
@@ -946,7 +869,10 @@ class DownloadController extends GetxController {
             : kImageRetryBaseDelay * (1 << attempt);
         logger.w(
             '${delay.inMilliseconds}ms 后重试: gid=${galleryTask.gid}, ser=$itemSer, attempt=${attempt + 1}/$kMaxImageRetries');
-        await Future<void>.delayed(delay);
+        await Future.any<void>([
+          Future<void>.delayed(delay),
+          cancelToken.whenCancel.then<void>((_) {}),
+        ]);
         if (cancelToken.isCancelled) {
           return;
         }
@@ -1102,15 +1028,14 @@ class DownloadController extends GetxController {
     loggerSimple
         .d('请求设置最大下载图片线程数: $count, 当前值: ${ehSettingService.multiDownload}');
 
-    if (count > 0 && count <= 32) {
+    if (count > 0 && (count <= 32 || EHConst.multiDownload.contains(count))) {
       final int oldValue = ehSettingService.multiDownload;
       ehSettingService.multiDownload = count;
       loggerSimple.d('设置最大下载图片线程数成功: $oldValue -> $count');
 
-      // 重置并发设置，应用新的线程数
-      resetConcurrency();
+      dState.imageScheduler.concurrency = count;
     } else {
-      logger.e('设置最大下载图片线程数失败: 值超出范围(1-32): $count');
+      logger.e('设置最大下载图片线程数失败: 值超出范围: $count');
     }
   }
 }
