@@ -70,6 +70,9 @@ class DownloadTaskManager {
     }
 
     final galleryTask = await galleryTaskUpdateStatus(gid, TaskStatus.complete);
+    if (galleryTask?.status != TaskStatus.complete.value) {
+      return null;
+    }
 
     // 写入任务信息文件
     await storageAdapter.writeTaskInfoFile(galleryTask);
@@ -99,27 +102,10 @@ class DownloadTaskManager {
   /// 恢复任务
   Future<void> galleryTaskResume(int gid,
       {Function? addGalleryTaskCallback}) async {
-    final GalleryTask? galleryTask =
-        await isarHelper.findGalleryTaskByGidIsolate(gid);
-    if (galleryTask != null) {
-      logger.d('恢复任务 $gid showKey:${galleryTask.showKey}');
-
-      // 确保任务状态为enqueued，这样在进入槽位管理器时才能正确处理
-      final resumeTask = galleryTask.copyWith(
-        status: TaskStatus.enqueued.value, // 重要：设置状态为enqueued而不是running
-      );
-
-      // 更新内存中的任务
-      dState.galleryTaskMap[gid] = resumeTask;
-
-      // 保存到数据库
-      await isarHelper.putGalleryTaskIsolate(resumeTask);
-      logger.d('任务状态已重置为enqueued: gid=$gid');
-
-      if (addGalleryTaskCallback != null) {
-        logger.d('调用恢复任务回调: gid=$gid');
-        Function.apply(addGalleryTaskCallback, [resumeTask]); // 传递更新后的任务
-      }
+    // 控制器已完成入队状态的持久化，直接使用当前任务。
+    final task = dState.galleryTaskMap[gid];
+    if (task?.status == TaskStatus.enqueued.value) {
+      addGalleryTaskCallback?.call(task);
     }
   }
 
@@ -129,19 +115,15 @@ class DownloadTaskManager {
     Function? addGalleryTaskCallback,
   }) async {
     logger.d('开始重启任务: gid=$gid');
-    isarHelper.removeImageTask(gid);
-
-    final GalleryTask? galleryTask =
-        await isarHelper.findGalleryTaskByGidIsolate(gid);
+    final galleryTask = dState.galleryTaskMap[gid];
     if (galleryTask != null) {
       logger.d(
           '重下任务: gid=$gid, 原状态=${galleryTask.status}, url=${galleryTask.url}');
-      cacheController.clearDioCache(
-          path: '${Api.getBaseUrl()}${galleryTask.url}');
 
       // 重置任务状态为enqueued，并将完成数置为0
       final reTask = galleryTask.copyWith(
         completCount: 0,
+        coverImage: null,
         status: TaskStatus.enqueued.value, // 关键修改：重置状态为enqueued
       );
 
@@ -150,7 +132,12 @@ class DownloadTaskManager {
       dState.galleryTaskMap[gid] = reTask;
 
       // 保存到数据库
-      await isarHelper.putGalleryTaskIsolate(reTask);
+      await isarHelper.resetGalleryDownload(gid, replacement: reTask);
+      await cacheController.clearDioCache(
+          path: '${Api.getBaseUrl()}${galleryTask.url}');
+      if (!identical(dState.galleryTaskMap[gid], reTask)) {
+        return;
+      }
       logger.d('重置后的任务已保存到数据库: gid=$gid');
 
       if (addGalleryTaskCallback != null) {
@@ -180,11 +167,6 @@ class DownloadTaskManager {
       coverImage: coverImg,
     );
 
-    final task = dState.galleryTaskMap[gid];
-    if (task != null) {
-      isarHelper.putGalleryTaskIsolate(task);
-    }
-
     return dState.galleryTaskMap[gid];
   }
 
@@ -208,14 +190,12 @@ class DownloadTaskManager {
       final task = dState.galleryTaskMap[gid];
       if (task != null) {
         loggerSimple.d('保存到数据库: gid=$gid');
-        await isarHelper.putGalleryTaskIsolate(task);
+        await isarHelper.putGalleryTask(task);
         loggerSimple.d('数据库保存完成: gid=$gid');
       }
-    } else {
-      logger.e('找不到任务: gid=$gid');
+      return task;
     }
-
-    return dState.galleryTaskMap[gid];
+    return null;
   }
 
   /// 移除任务
@@ -235,6 +215,7 @@ class DownloadTaskManager {
     }
 
     dState.galleryTaskMap.remove(gid);
+    await isarHelper.resetGalleryDownload(gid);
 
     // 删除文件
     String? dirPath = task.realDirPath;
@@ -242,19 +223,14 @@ class DownloadTaskManager {
     if (dirPath != null && shouldDeleteContent) {
       if (dirPath.isContentUri) {
         // SAF
-        ss.delete(Uri.parse(dirPath));
+        await ss.delete(Uri.parse(dirPath));
       } else {
         final dir = Directory(dirPath);
-        // if (await dir.exists()) {
-        //   await dir.delete(recursive: true);
-        // }
-        dir.exists().then((value) => dir.delete(recursive: true));
+        if (await dir.exists()) {
+          await dir.delete(recursive: true);
+        }
       }
     }
-
-    // 删除数据库记录
-    isarHelper.removeImageTask(task.gid);
-    isarHelper.removeGalleryTask(task.gid);
   }
 
   // 初始化任务列表

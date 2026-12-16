@@ -233,27 +233,18 @@ class IsarHelper {
 
   Future<void> putGalleryTask(GalleryTask galleryTask,
       {bool replaceOnConflict = true}) async {
-    final existGids = isar.galleryTasks.where().gidProperty().findAllSync();
-    final taskExist = existGids.contains(galleryTask.gid);
-
-    if (replaceOnConflict) {
-      await isar.writeTxn(() async {
+    await isar.writeTxn(() async {
+      if (replaceOnConflict || await isar.galleryTasks.get(galleryTask.gid) == null) {
         await isar.galleryTasks.put(galleryTask);
-      });
-    } else {
-      if (!taskExist) {
-        await isar.writeTxn(() async {
-          await isar.galleryTasks.put(galleryTask);
-        });
       }
-    }
+    });
   }
 
   Future<void> putGalleryTaskIsolate(
     GalleryTask galleryTask, {
     bool replaceOnConflict = true,
   }) async {
-    compute(iPutGalleryTaskIsolate, (galleryTask, replaceOnConflict));
+    await compute(iPutGalleryTaskIsolate, (galleryTask, replaceOnConflict));
   }
 
   Future<void> updateGalleryTask(
@@ -320,6 +311,18 @@ class IsarHelper {
     compute(iPutAllGalleryTasks, galleryTasks);
   }
 
+  /// 重下与删除共用同一个事务，避免读到旧的已完成任务和空明细。
+  Future<void> resetGalleryDownload(int gid, {GalleryTask? replacement}) async {
+    await isar.writeTxn(() async {
+      await isar.galleryImageTasks.where().gidEqualTo(gid).deleteAll();
+      if (replacement == null) {
+        await isar.galleryTasks.delete(gid);
+      } else {
+        await isar.galleryTasks.put(replacement);
+      }
+    });
+  }
+
   Future<void> removeGalleryTask(int gid) async {
     await isar.writeTxn(() async {
       await isar.galleryTasks.delete(gid);
@@ -366,7 +369,7 @@ class IsarHelper {
   }
 
   Future<void> putImageTaskIsolate(GalleryImageTask imageTask) async {
-    compute(iPutImageTask, imageTask);
+    await compute(iPutImageTask, imageTask);
   }
 
   Future<void> putAllImageTask(List<GalleryImageTask> imageTasks) async {
@@ -376,7 +379,7 @@ class IsarHelper {
   }
 
   Future<void> putAllImageTaskIsolate(List<GalleryImageTask> imageTasks) async {
-    compute(iPutAllImageTask, imageTasks);
+    await compute(iPutAllImageTask, imageTasks);
   }
 
   Future<void> removeImageTask(int gid) async {

@@ -11,7 +11,6 @@ import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/network/request.dart';
 import 'package:eros_fe/store/db/entity/gallery_image_task.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
-import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 import 'package:shared_storage/shared_storage.dart' as ss;
 import 'package:sprintf/sprintf.dart' as sp;
@@ -45,7 +44,7 @@ class ImageDownloadProcessor {
     bool downloadOrigImage = false,
     bool reDownload = false,
     CancelToken? cancelToken,
-    ValueChanged<String>? onDownloadCompleteWithFileName,
+    Future<void> Function(String)? onDownloadCompleteWithFileName,
     String? showKey,
     Future<void> Function(
             int gid, GalleryImage image, String? fileName, int? status)?
@@ -78,6 +77,9 @@ class ImageDownloadProcessor {
     // 定义下载进度回调
     final String countKey = '${gid}_${preImage.ser}';
     void progressCallback(int count, int total) {
+      if (cancelToken?.isCancelled == true) {
+        return;
+      }
       final int prev = dState.downloadCounts[countKey] ?? 0;
       // count 变小说明这张图重新开始下载了（如 403 换链接），此时增量就是 count
       final int delta = count >= prev ? count - prev : count;
@@ -95,6 +97,9 @@ class ImageDownloadProcessor {
         downloadInfo.fileNameWithoutExtension,
         cancelToken: cancelToken,
         onDownloadCompleteWithFileName: (fileName) async {
+          if (cancelToken?.isCancelled == true) {
+            return;
+          }
           // 下载成功，重置重试计数
           resetReDownloadCount(gid, preImage.ser);
 
@@ -106,7 +111,7 @@ class ImageDownloadProcessor {
               TaskStatus.complete.value,
             );
           }
-          onDownloadCompleteWithFileName?.call(fileName);
+          await onDownloadCompleteWithFileName?.call(fileName);
         },
         progressCallback: progressCallback,
       );
@@ -130,7 +135,9 @@ class ImageDownloadProcessor {
       }
     } finally {
       // 单张图片结束（成功或失败），清掉它的进度，重试时从 0 开始计
-      dState.downloadCounts.remove(countKey);
+      if (cancelToken?.isCancelled != true) {
+        dState.downloadCounts.remove(countKey);
+      }
     }
   }
 
@@ -215,6 +222,9 @@ class ImageDownloadProcessor {
         showKey: showKey,
       );
 
+      if (cancelToken?.isCancelled == true) {
+        throw cancelToken!.cancelError!;
+      }
       _rememberSourceId(gid, preImage.ser, imageFetched.sourceId);
 
       if (imageFetched.imageUrl == null) {
@@ -271,7 +281,7 @@ class ImageDownloadProcessor {
     bool downloadOrigImage,
     CancelToken? cancelToken,
     ProgressCallback progressCallback,
-    ValueChanged<String>? onDownloadCompleteWithFileName,
+    Future<void> Function(String)? onDownloadCompleteWithFileName,
     String? sourceId,
     String? showKey, {
     Function? addAllImagesCallback,
@@ -310,6 +320,9 @@ class ImageDownloadProcessor {
       showKey: showKey,
     );
 
+    if (cancelToken?.isCancelled == true) {
+      throw cancelToken!.cancelError!;
+    }
     _rememberSourceId(gid, image.ser, imageFetched.sourceId);
 
     // 更新 showkey
@@ -339,6 +352,9 @@ class ImageDownloadProcessor {
       fileNameWithoutExtension,
       cancelToken: cancelToken,
       onDownloadCompleteWithFileName: (fileName) async {
+        if (cancelToken?.isCancelled == true) {
+          return;
+        }
         // 下载成功，重置重试计数
         resetReDownloadCount(gid, image.ser);
 
@@ -350,7 +366,7 @@ class ImageDownloadProcessor {
             TaskStatus.complete.value,
           );
         }
-        onDownloadCompleteWithFileName?.call(fileName);
+        await onDownloadCompleteWithFileName?.call(fileName);
       },
       progressCallback: progressCallback,
     );
@@ -362,23 +378,23 @@ class ImageDownloadProcessor {
     String parentPath,
     String fileNameWithoutExtension, {
     CancelToken? cancelToken,
-    ValueChanged<String>? onDownloadCompleteWithFileName,
+    Future<void> Function(String)? onDownloadCompleteWithFileName,
     ProgressCallback? progressCallback,
   }) async {
     // 根据url读取缓存 存在的话直接将缓存写文件
+    String? filePath;
     try {
-      final filePath = await Api.saveImageFromExtendedCache(
+      filePath = await Api.saveImageFromExtendedCache(
         imageUrl: url,
         parentPath: parentPath,
         fileNameWithoutExtension: fileNameWithoutExtension,
       );
-      if (filePath != null) {
-        logger.d('从缓存读取文件 $filePath');
-        onDownloadCompleteWithFileName?.call(path.basename(filePath));
-        return;
-      }
     } catch (e) {
       logger.e('$e');
+    }
+    if (filePath != null) {
+      await onDownloadCompleteWithFileName?.call(path.basename(filePath));
+      return;
     }
 
     // 缓存不存在的话下载
@@ -443,22 +459,20 @@ class ImageDownloadProcessor {
           // SAF write file
           final fileName = '$fileNameWithoutExtension$extension';
 
-          file
-              .readAsBytes()
-              .then((bytes) {
-                ss.createFileAsBytes(
-                  parentUri,
-                  mimeType: '*/*',
-                  displayName: fileName,
-                  bytes: bytes,
-                );
-              })
-              .then((value) => file.delete())
-              .whenComplete(
-                  () => onDownloadCompleteWithFileName?.call(fileName));
+          final saved = await ss.createFileAsBytes(
+            parentUri,
+            mimeType: '*/*',
+            displayName: fileName,
+            bytes: await file.readAsBytes(),
+          );
+          if (saved == null) {
+            throw const FileSystemException('Cannot save downloaded image');
+          }
+          await file.delete();
+          await onDownloadCompleteWithFileName?.call(fileName);
         } else {
           logger.t('normal realSaveFullPath $realSaveFullPath');
-          onDownloadCompleteWithFileName?.call(path.basename(realSaveFullPath));
+          await onDownloadCompleteWithFileName?.call(path.basename(realSaveFullPath));
         }
       },
       progressCallback: progressCallback,

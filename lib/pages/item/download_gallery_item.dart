@@ -149,6 +149,9 @@ class DownloadGalleryItem extends GetView<DownloadViewController> {
               .toList();
         }
 
+        if (pics.isEmpty) {
+          return;
+        }
         logger.t('pics: ${pics.map((e) => e).join('\n')}');
 
         // 读取进度
@@ -163,6 +166,9 @@ class DownloadGalleryItem extends GetView<DownloadViewController> {
           lastIndex = cache?.lastIndex;
         }
 
+        if (!identical(controller.galleryTaskMap[galleryTask.gid], gTask)) {
+          return;
+        }
         // 进入阅读
         NavigatorUtil.goGalleryViewPageFile(
           lastIndex ?? 0,

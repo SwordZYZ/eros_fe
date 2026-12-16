@@ -9,6 +9,7 @@ import 'package:eros_fe/common/controller/download_controller.dart'
     show DownloadController;
 import 'package:eros_fe/common/controller/download_state.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
+import 'package:eros_fe/store/db/entity/gallery_image_task.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -73,6 +74,32 @@ class _Tasks extends Fake implements DownloadTaskManager {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('reconcile progress from unique completed pages with a path', () {
+    GalleryImageTask page(
+      int ser, {
+      String? path = 'page.jpg',
+      int status = 3,
+    }) => GalleryImageTask(
+      gid: 1,
+      token: '',
+      ser: ser,
+      filePath: path,
+      status: status,
+    );
+    expect(
+      DownloadController.completedPages([
+        page(1),
+        page(1),
+        page(2, path: null),
+        page(3, status: 2),
+        page(4),
+        page(5),
+        page(0),
+      ], 4),
+      {1, 4},
+    );
+    expect(DownloadController.completedPages([], 4), isEmpty);
+  });
   group('gallery download retries', () {
     late DownloadController controller;
     late DownloadState state;
@@ -159,7 +186,7 @@ void main() {
         expect(tasks.pauses, [true, true, true, true, false]);
         expect(tasks.resumes, hasLength(4));
         expect(state.quickRestartCounts[1], 3);
-        expect(state.errInfoMap[1], contains('缺 1 张'));
+        expect(state.errInfoMap[1], '缺 1 张，自动重试已用完');
         await controller.galleryTaskResume(1);
         drain();
         await tester.pump(kQuickRestartDelay);
@@ -203,9 +230,36 @@ void main() {
     });
 
     test('restart discards a previous failed round', () async {
+      final old = CancelToken();
+      state.cancelTokenMap[1] = old;
+      state.errInfoMap[1] = 'previous failure';
       await controller.galleryTaskRestart(1);
+      expect(old.isCancelled, isTrue);
+      expect(state.errInfoMap, isEmpty);
       expectClean(active: true);
     });
+
+    test(
+      'queued gallery removed before its slot opens cannot restart',
+      () async {
+        final slots = controller.gallerySlotManager;
+        GalleryTask gallery(int id) => GalleryTask(
+          gid: id,
+          token: '',
+          title: 'test',
+          fileCount: 4,
+          dirPath: null,
+          status: TaskStatus.enqueued.value,
+        );
+        // Fill the only slot without actually starting a download.
+        await slots.onGalleryStatusChanged(10, TaskStatus.running);
+        slots.addGalleryTask(gallery(1));
+        expect(slots.isGalleryWaiting(1), isTrue);
+        await controller.removeDownloadGalleryTask(gid: 1);
+        expect(slots.isGalleryWaiting(1), isFalse);
+        await slots.onGalleryStatusChanged(10, TaskStatus.complete);
+      },
+    );
   });
   test('sample window and cumulative bytes survive single-image retry', () {
     final state = DownloadState();

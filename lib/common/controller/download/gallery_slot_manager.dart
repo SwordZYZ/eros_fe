@@ -176,7 +176,8 @@ class GallerySlotManager {
       loggerSimple.d(
           '释放前队列状态: 活动=${_activeGalleries.length}/${_maxConcurrentGalleries}, 等待=${_waitingQueue.length}');
 
-      // 释放槽位
+      // 释放槽位，同时撤销尚未开始的排队任务。
+      _waitingQueue.removeWhere((task) => task.gid == gid);
       _activeGalleries.remove(gid);
       loggerSimple.d(
           '画廊 $gid ${newStatus}，释放槽位, 当前活动画廊数: ${_activeGalleries.length}/${_maxConcurrentGalleries}');

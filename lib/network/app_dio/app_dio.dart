@@ -343,7 +343,13 @@ class AppDio with DioMixin implements Dio {
         try {
           await asyncWrite;
           closed = true;
-          await raf.close().catchError((_) => raf);
+          await raf.close();
+          if (received == 0 || (total >= 0 && received != total)) {
+            if (deleteOnError && file.existsSync()) {
+              await file.delete();
+            }
+            throw const FileSystemException('Incomplete download');
+          }
           completer.complete(response);
         } catch (e) {
           completer.completeError(

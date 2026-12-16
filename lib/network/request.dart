@@ -757,7 +757,7 @@ Future<void> ehDownload({
   CancelToken? cancelToken,
   bool? errToast,
   bool deleteOnError = true,
-  VoidCallback? onDownloadComplete,
+  FutureOr<void> Function()? onDownloadComplete,
   ProgressCallback? progressCallback,
 }) async {
   assert(savePath != null || savePathBuilder != null);
@@ -785,19 +785,16 @@ Future<void> ehDownload({
       downloadUrl,
       dioSavePath,
       deleteOnError: deleteOnError,
-      onReceiveProgress: (int count, int total) {
-        progressCallback?.call(count, total);
-        if (count == total) {
-          onDownloadComplete?.call();
-        }
-      },
+      onReceiveProgress: progressCallback,
       cancelToken: cancelToken,
       options: getCacheOptions(refresh: false, forceCache: false),
     );
-  } on CancelException catch (e) {
+    // 分块传输没有总长度，等下载成功并关闭文件后再通知调用方。
+    if (cancelToken?.isCancelled != true) {
+      await onDownloadComplete?.call();
+    }
+  } on CancelException {
     logger.d('cancel');
-  } on Exception catch (e) {
-    rethrow;
   }
 }
 
