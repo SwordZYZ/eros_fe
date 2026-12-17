@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:eros_fe/common/controller/cache_controller.dart';
 import 'package:eros_fe/common/controller/download/download_task_manager.dart';
 import 'package:eros_fe/common/controller/download/gallery_files.dart';
+import 'package:eros_fe/common/controller/download/gallery_image_check.dart';
 import 'package:eros_fe/common/controller/download_state.dart';
 import 'package:eros_fe/component/exception/error.dart';
 import 'package:eros_fe/index.dart';
@@ -424,14 +425,22 @@ class ImageDownloadProcessor {
         // The cache can be evicted between lookup and read.
       }
       checkDownloadToken(cancelToken);
-      if (cached == null || cached.isEmpty) {
+      final Uint8List bytes;
+      if (cached == null || !await isReadableGalleryImage(cached)) {
+        checkDownloadToken(cancelToken);
         await ehDownload(
           url: url,
           savePathBuilder: savePathBuild,
           cancelToken: cancelToken,
           progressCallback: progressCallback,
         );
+        checkDownloadToken(cancelToken);
+        bytes = await temp.readAsBytes();
+        if (!await isReadableGalleryImage(bytes)) {
+          throw const FormatException('Invalid gallery image response');
+        }
       } else {
+        bytes = cached;
         final mime = lookupMimeType('', headerBytes: cached.take(16).toList());
         name = '$fileNameWithoutExtension.${mime?.split('/').last ?? 'jpg'}';
         if (!saf) {
@@ -442,8 +451,6 @@ class ImageDownloadProcessor {
       final published = await withGalleryDirectory(parentPath, () async {
         checkDownloadToken(cancelToken);
         if (saf) {
-          final bytes = cached != null && cached.isNotEmpty
-              ? cached : await temp.readAsBytes();
           return documents.publish(Uri.parse(parentPath), name, bytes,
               token: cancelToken);
         }

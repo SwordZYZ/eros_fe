@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -6,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:eros_fe/common/controller/cache_controller.dart';
 import 'package:eros_fe/common/controller/download/download_path_manager.dart';
 import 'package:eros_fe/common/controller/download/gallery_files.dart';
+import 'package:eros_fe/common/controller/download/gallery_image_check.dart';
 import 'package:eros_fe/common/controller/download/image_download_processor.dart';
 import 'package:eros_fe/common/controller/download/storage_adapter.dart';
 import 'package:eros_fe/common/controller/download_state.dart';
@@ -63,6 +65,10 @@ class _Documents extends GalleryDocuments {
       'uri': folder,
     });
   }
+
+  @override
+  Future<bool> exists(Uri uri) async =>
+      uri.toString() == folder || files.containsKey(_name(uri));
 
   @override
   Future<Uint8List?> read(Uri uri) async => files[_name(uri)];
@@ -139,7 +145,7 @@ void main() {
   late _Processor processor;
   late Directory dir;
   late File cache;
-  final body = Uint8List.fromList([71, 73, 70, 56, 57, 97, 1, 2]);
+  final body = base64Decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==');
   setUp(() async {
     docs = _Documents();
     dir = await Directory.systemTemp.createTemp('gallery-files-');
@@ -170,6 +176,21 @@ void main() {
       );
     },
   );
+
+  test('SAF distinguishes a bad page from revoked storage access', () async {
+    const name = '1 (2) #%.gif';
+    Future<bool> read() => isReadableGalleryPage(folder, name, documents: docs);
+    docs.files[name] = body;
+    expect(await read(), isTrue);
+    docs.files[name] = Uint8List(0);
+    expect(await read(), isFalse);
+    docs.files[name] = Uint8List.fromList([71, 73, 70, 56, 57, 97, 1, 2]);
+    expect(await read(), isFalse);
+    docs.files.clear();
+    expect(await read(), isFalse);
+    docs.writable = false;
+    await expectLater(read(), throwsA(isA<FileSystemException>()));
+  });
 
   test(
     'cache publishes provider name and reader resolves the exact document',

@@ -66,6 +66,7 @@ class GalleryDocuments {
     ],
   );
 
+  Future<bool> exists(Uri uri) async => await ss.exists(uri) == true;
   Future<Uint8List?> read(Uri uri) => ss.getDocumentContent(uri);
   Future<ss.DocumentFile?> find(Uri parent, String name) =>
       ss.findFile(parent, name);

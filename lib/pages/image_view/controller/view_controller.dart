@@ -5,6 +5,7 @@ import 'package:archive_async/archive_async.dart';
 import 'package:collection/collection.dart';
 import 'package:eros_fe/common/controller/archiver_download_controller.dart';
 import 'package:eros_fe/common/controller/download/gallery_files.dart';
+import 'package:eros_fe/common/controller/download/gallery_image_check.dart';
 import 'package:eros_fe/common/controller/download_controller.dart';
 import 'package:eros_fe/common/controller/gallerycache_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
@@ -518,6 +519,16 @@ class ViewExtController extends GetxController {
         imageTask.filePath != null &&
         imageTask.filePath!.isNotEmpty &&
         imageTask.status == TaskStatus.complete.value) {
+      // A stale detail row must not prevent the normal reader fallback.
+      try {
+        if (!await isReadableGalleryPage(dir, imageTask.filePath!)) {
+          return null;
+        }
+      } on FileSystemException {
+        return null;
+      } on PlatformException {
+        return null;
+      }
       final filePath = dir.isContentUri
           ? galleryDocumentPath(dir, imageTask.filePath!)
           : path.join(dir, imageTask.filePath!);

@@ -8,6 +8,7 @@ import 'package:eros_fe/common/controller/download/download_path_manager.dart';
 import 'package:eros_fe/common/controller/download/download_task_manager.dart'
     as dtm;
 import 'package:eros_fe/common/controller/download/gallery_files.dart';
+import 'package:eros_fe/common/controller/download/gallery_image_check.dart';
 import 'package:eros_fe/common/controller/download/gallery_slot_manager.dart';
 import 'package:eros_fe/common/controller/download/image_download_processor.dart';
 import 'package:eros_fe/common/controller/download/storage_adapter.dart';
@@ -358,13 +359,24 @@ class DownloadController extends GetxController {
     if (task == null || task.status != TaskStatus.complete.value) {
       return [];
     }
-    final rows = await isarHelper.findImageTaskAllByGidIsolate(gid);
+    final List<GalleryImageTask> rows;
+    final Set<int> pages;
+    try {
+      rows = await storageAdapter.readImageTasks(gid);
+      pages = await _verifiedPages(task, rows,
+          stopped: () => !identical(dState.galleryTaskMap[gid], task));
+    } catch (error) {
+      if (identical(dState.galleryTaskMap[gid], task)) {
+        logger.w('下载记录读取失败: ${error.runtimeType}');
+        _updateErrInfo(gid, '无法读取下载记录，请检查目录及权限');
+      }
+      return [];
+    }
     if (!identical(dState.galleryTaskMap[gid], task)) {
       return [];
     }
 
-    // 旧版本可能留下“已完成”但明细为空的记录。允许用户继续补下。
-    final pages = completedPages(rows, task.fileCount);
+    // Keep good pages and let the user resume only the missing or broken ones.
     if (pages.isEmpty || pages.length != task.fileCount) {
       galleryTaskUpdate(gid, countComplete: pages.length,
           coverImg: pages.contains(1) ? task.coverImage : null);
@@ -373,6 +385,9 @@ class DownloadController extends GetxController {
         _updateErrInfo(gid, '下载记录不完整，请继续下载');
       }
       return [];
+    }
+    if (dState.errInfoMap.containsKey(gid)) {
+      _clearErrInfo(gid);
     }
     return rows.where((row) => pages.contains(row.ser)).toList();
   }
@@ -727,13 +742,17 @@ class DownloadController extends GetxController {
     List<GalleryImage>? images,
   ) async {
     final gid = galleryTask.gid;
-    // 已提交且有路径的明细才算完成。每轮独立计数，避免并发快照覆盖新进度。
+    // 只保留可读取的完成页。取消或重下后丢弃本轮异步检查结果。
     final rows = await storageAdapter.readImageTasks(gid);
     if (cancelToken.isCancelled) {
       return;
     }
     final bySer = {for (final row in rows) row.ser: row};
-    final completed = completedPages(rows, galleryTask.fileCount);
+    final completed = await _verifiedPages(galleryTask, rows,
+        stopped: () => cancelToken.isCancelled);
+    if (cancelToken.isCancelled) {
+      return;
+    }
     galleryTaskUpdate(gid, countComplete: completed.length,
         coverImg: completed.contains(1) ? bySer[1]?.filePath : null);
     _clearErrInfo(gid, updateView: false);
@@ -1051,6 +1070,36 @@ class DownloadController extends GetxController {
     if (Get.isRegistered<DownloadViewController>()) {
       Get.find<DownloadViewController>().update(ids);
     }
+  }
+
+  Future<Set<int>> _verifiedPages(
+    GalleryTask task,
+    List<GalleryImageTask> rows, {
+    required bool Function() stopped,
+  }) async {
+    final pages = completedPages(rows, task.fileCount);
+    final directory = task.realDirPath;
+    if (directory == null || directory.isEmpty || stopped()) {
+      return {};
+    }
+    final documents = storageAdapter.documents;
+    if (directory.isContentUri && !await documents.hasGrant(Uri.parse(directory))) {
+      throw const FileSystemException('Missing gallery tree permission');
+    }
+    for (final row in rows) {
+      if (stopped()) {
+        return {};
+      }
+      if (!pages.contains(row.ser)) {
+        continue;
+      }
+      final name = row.filePath;
+      if (name == null ||
+          !await isReadableGalleryPage(directory, name, documents: documents)) {
+        pages.remove(row.ser);
+      }
+    }
+    return pages;
   }
 
   @visibleForTesting

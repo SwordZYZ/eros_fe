@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -19,6 +20,16 @@ import 'package:eros_fe/network/request.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 
+final _gif = base64Decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==');
+
+class _CachedProcessor extends ImageDownloadProcessor {
+  _CachedProcessor(this.cache) : super(DownloadState(), _Cache());
+  final File cache;
+
+  @override
+  Future<File?> cachedImage(String url) async => cache;
+}
+
 class _Cache extends Fake implements CacheController {}
 
 class _Documents extends GalleryDocuments {
@@ -30,7 +41,7 @@ class _Documents extends GalleryDocuments {
     Uint8List bytes, {
     CancelToken? token,
   }) async {
-    expect(bytes, [1, 2, 3, 4]);
+    expect(bytes, _gif);
     expect(name, '1.gif');
     if (fail) {
       throw const FileSystemException('write failed');
@@ -62,7 +73,7 @@ void main() {
   _Binding();
   late Directory temp;
   late String origin;
-  final body = [1, 2, 3, 4];
+  final body = _gif;
   setUp(() async {
     temp = await Directory.systemTemp.createTemp('download-test-');
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -76,6 +87,14 @@ void main() {
     origin = 'http://127.0.0.1:${server.port}';
     server.listen((request) async {
       final response = request.response;
+      if (request.uri.path == '/bad.gif' || request.uri.path == '/html') {
+        response.headers.contentType = request.uri.path == '/html'
+            ? ContentType.html
+            : ContentType('image', 'gif');
+        response.write('<html>rate limit</html>');
+        await response.close();
+        return;
+      }
       if (request.uri.path == '/429' || request.uri.path == '/509') {
         response.statusCode = int.parse(request.uri.pathSegments.single);
       } else if (request.uri.path == '/chunked') {
@@ -157,6 +176,46 @@ void main() {
     expect(recorded, ['1 (2).gif']);
     expect(Directory('${temp.path}/temp_download').listSync(), isEmpty);
   });
+  for (final source in ['html', 'bad.gif']) {
+    test(
+      'HTTP 200 $source cannot replace a valid page or report completion',
+      () async {
+        final original = File('${temp.path}/1.gif')..writeAsBytesSync(body);
+        final processor = ImageDownloadProcessor(DownloadState(), _Cache());
+        await expectLater(
+          processor.downloadToPath(
+            '$origin/$source',
+            temp.path,
+            '1',
+            onDownloadCompleteWithFileName: (_) async =>
+                fail('unexpected completion'),
+          ),
+          throwsFormatException,
+        );
+        expect(await original.readAsBytes(), body);
+        expect(temp.listSync(), hasLength(1));
+      },
+    );
+  }
+
+  test(
+    'corrupt cache falls back to a valid chunked image exactly once',
+    () async {
+      final cache = File('${temp.path}/cache')..writeAsStringSync('error');
+      final names = <String>[];
+      await _CachedProcessor(cache).downloadToPath(
+        '$origin/chunked',
+        temp.path,
+        '1',
+        onDownloadCompleteWithFileName: (name) async {
+          names.add(name);
+        },
+      );
+      expect(names, hasLength(1));
+      expect(await File('${temp.path}/${names.single}').readAsBytes(), body);
+    },
+  );
+
   for (final code in [429, 509]) {
     test('direct image response preserves HTTP $code', () async {
       await expectLater(

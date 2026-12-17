@@ -108,6 +108,11 @@ class DownloadGalleryItem extends GetView<DownloadViewController> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () async {
+        final directory = galleryTask.realDirPath;
+        if (complete && directory != null && directory.isContentUri) {
+          final parent = directory.split('/document/').first;
+          await showSAFPermissionRequiredDialog(uri: Uri.parse(parent));
+        }
         final List<GalleryImageTask> imageTasks =
             await controller.getImageTasks(galleryTask.gid);
         final GalleryTask? gTask = controller.galleryTaskMap[galleryTask.gid];
@@ -119,24 +124,6 @@ class DownloadGalleryItem extends GetView<DownloadViewController> {
         final dirPath = gTask.realDirPath;
 
         if (dirPath?.isContentUri ?? false) {
-          if (dirPath != null) {
-            logger.t('^^^^ before read, dirPath: $dirPath');
-
-            late final String parentPath;
-            if (dirPath.contains('/document/')) {
-              parentPath = dirPath.substring(
-                  0, dirPath.lastIndexOf('/document/'));
-            } else {
-              parentPath = dirPath.substring(0, dirPath.lastIndexOf('%2F'));
-            }
-
-            logger.t('^^^^ before read, parentPath: $parentPath');
-
-            if (parentPath.isNotEmpty) {
-              await showSAFPermissionRequiredDialog(uri: Uri.parse(parentPath));
-            }
-          }
-
           pics = imageTasks
               .where((element) =>
                   element.filePath != null && element.filePath!.isNotEmpty)

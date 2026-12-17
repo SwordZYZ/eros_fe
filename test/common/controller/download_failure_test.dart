@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -29,19 +30,21 @@ class _Cache extends _Service implements CacheController {}
 
 class _Store extends StorageAdapter {
   bool failRead = false;
+  int count = 1;
   @override
   Future<List<GalleryImageTask>> readImageTasks(int gid) async {
     if (failRead) {
       throw StateError('read');
     }
     return [
-      GalleryImageTask(
-        gid: gid,
-        token: '',
-        ser: 1,
-        status: TaskStatus.complete.value,
-        filePath: '1.gif',
-      ),
+      for (int i = 1; i <= count; i++)
+        GalleryImageTask(
+          gid: gid,
+          token: '',
+          ser: i,
+          status: TaskStatus.complete.value,
+          filePath: '$i.gif',
+        ),
     ];
   }
 }
@@ -75,7 +78,7 @@ void main() {
     starts = [];
     controller = DownloadController();
     final state = controller.dState;
-    store = _Store();
+    controller.storageAdapter = store = _Store();
     controller.taskManager = manager = _Manager(state, storageAdapter: store);
     controller.downloadMonitor = DownloadMonitor(state);
     controller.gallerySlotManager = slots = GallerySlotManager(
@@ -103,6 +106,36 @@ void main() {
     Get.reset();
     await folder.delete(recursive: true);
   });
+  test(
+    'opening completed downloads pauses on missing, empty and corrupt pages',
+    () async {
+      final state = controller.dState;
+      store.count = 4;
+      state.galleryTaskMap[1] = state.galleryTaskMap[1]!.copyWith(
+        status: TaskStatus.complete.value,
+        fileCount: 4,
+        completCount: 4,
+        coverImage: '1.gif',
+      );
+      File file(int page) => File('${folder.path}/$page.gif');
+      final bytes = base64Decode(
+        'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+      );
+      for (var i = 1; i <= 4; i++) {
+        await file(i).writeAsBytes(bytes);
+      }
+      expect(await controller.getImageTasks(1), hasLength(4));
+      await file(1).delete();
+      await file(2).writeAsBytes([]);
+      await file(3).writeAsString('<html>error</html>');
+      expect(await controller.getImageTasks(1), isEmpty);
+      expect(manager.saved[1]?.status, TaskStatus.paused.value);
+      expect(manager.saved[1]?.completCount, 1);
+      expect(manager.saved[1]?.coverImage, isNull);
+      expect(await file(4).readAsBytes(), bytes);
+    },
+  );
+
   for (final fault in ['read', 'write', '.info']) {
     test(
       'completion failure ($fault) releases slot and allows retry',
