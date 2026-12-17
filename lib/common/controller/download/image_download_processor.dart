@@ -515,10 +515,14 @@ class ImageDownloadProcessor {
   }) async {
     final List<GalleryImage> moreImageList = await getGalleryImageList(
       url,
+      forDownload: true,
       page: 0,
       cancelToken: cancelToken,
       refresh: true, // 刷新画廊后加载缩略图不能从缓存读取，否则在改变每页数量后加载画廊会出错
     );
+    if (moreImageList.isEmpty) {
+      throw const FormatException('Empty gallery preview page');
+    }
     return moreImageList.length;
   }
 
@@ -591,11 +595,15 @@ class ImageDownloadProcessor {
     CancelToken? cancelToken,
   }) async {
     logger.d('firstPageCount $firstPageCount');
+    if (firstPageCount <= 0) {
+      throw ArgumentError.value(firstPageCount, 'firstPageCount');
+    }
     final int page = (ser - 1) ~/ firstPageCount;
     logger.d('ser:$ser 所在页码为$page');
 
     final List<GalleryImage> moreImageList = await getGalleryImageList(
       url,
+      forDownload: true,
       page: page,
       cancelToken: cancelToken,
       refresh: isRefresh, // 刷新画廊后加载缩略图不能从缓存读取，否则在改变每页数量后加载画廊会出错

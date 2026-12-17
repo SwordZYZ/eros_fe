@@ -361,6 +361,7 @@ Future<List<GalleryImage>> getGalleryImageList(
   String inUrl, {
   int? page,
   bool refresh = false,
+  bool forDownload = false,
   CancelToken? cancelToken,
 }) async {
   logger.t('getGalleryImageList: $inUrl, page $page, refresh $refresh');
@@ -373,15 +374,21 @@ Future<List<GalleryImage>> getGalleryImageList(
     inUrl,
     queryParameters: _params,
     httpTransformer: GalleryImageListHttpTransformer(),
-    options: getCacheOptions(refresh: refresh),
+    // A stale preview must not hide a limit response from the download queue.
+    options: getCacheOptions(refresh: refresh, allowStaleOnError: !forDownload),
     cancelToken: cancelToken,
   );
 
   if (httpResponse.ok && httpResponse.data is List<GalleryImage>) {
     return httpResponse.data as List<GalleryImage>;
-  } else {
-    return [];
   }
+  final error = httpResponse.error;
+  if (forDownload &&
+      error != null &&
+      (error is Image509Exception || error.code == 429 || error.code == 509)) {
+    throw error;
+  }
+  return [];
 }
 
 // Future<ArchiverProvider> getArchiver(
