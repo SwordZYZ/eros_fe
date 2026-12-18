@@ -30,6 +30,9 @@ class _Processor extends ImageDownloadProcessor {
 
 class _Documents extends GalleryDocuments {
   bool writable = true;
+  bool folderExists = true;
+  int reads = 0;
+  bool failRead = false;
   bool failCreate = false;
   bool failRename = false;
   bool shortWrite = false;
@@ -68,10 +71,15 @@ class _Documents extends GalleryDocuments {
 
   @override
   Future<bool> exists(Uri uri) async =>
-      uri.toString() == folder || files.containsKey(_name(uri));
+      folderExists &&
+      (uri.toString() == folder || files.containsKey(_name(uri)));
 
   @override
-  Future<Uint8List?> read(Uri uri) async => files[_name(uri)];
+  Future<Uint8List?> read(Uri uri) async {
+    reads++;
+    return failRead ? null : files[_name(uri)];
+  }
+
   String _name(Uri uri) => uri.pathSegments.last.split('/').last;
 
   @override
@@ -176,6 +184,33 @@ void main() {
       );
     },
   );
+
+  test('missing SAF pages never reach the native stream reader', () async {
+    expect(
+      await isReadableGalleryPage(folder, '002.png', documents: docs),
+      isFalse,
+    );
+    expect(docs.reads, 0);
+  });
+
+  test('lost SAF directory is not a repairable page', () async {
+    docs.folderExists = false;
+    await expectLater(
+      isReadableGalleryPage(folder, '002.png', documents: docs),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(docs.reads, 0);
+  });
+
+  test('unreadable existing SAF page is not treated as missing', () async {
+    docs.files['002.png'] = body;
+    docs.failRead = true;
+    await expectLater(
+      isReadableGalleryPage(folder, '002.png', documents: docs),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(docs.reads, 1);
+  });
 
   test('SAF distinguishes a bad page from revoked storage access', () async {
     const name = '1 (2) #%.gif';

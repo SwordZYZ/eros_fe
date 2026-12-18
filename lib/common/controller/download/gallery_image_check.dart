@@ -58,7 +58,9 @@ Future<bool> isReadableGalleryPage(
   }
   if (directory.startsWith('content://')) {
     final uri = Uri.parse(galleryDocumentPath(directory, name));
-    final data = await documents.read(uri);
+    // Android may throw an uncaught IllegalArgumentException in the plugin
+    // when opening a missing tree document. Never open a known missing page.
+    final data = await documents.exists(uri) ? await documents.read(uri) : null;
     if (data == null) {
       final parent = Uri.parse(directory);
       if (!await documents.hasGrant(parent) ||
