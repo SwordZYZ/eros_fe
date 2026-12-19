@@ -7,6 +7,10 @@
 - 调试会话里 `r` 热重载，`R` 热重启，`q` 停止。Swift、插件、签名或构建配置改变后重建。复用既有包只证明该包的行为。
 - 回归对照先测候选，再在相同机型、窗口、数据、网络和冷热条件下复测基线异常点。覆盖升级单独验，在可保留数据的普通安装上记录旧版设置、列表位置、任务和文件，覆盖后重启核对。集成测试可能卸载 App，不能用于此路径。
 
+## 只读核对已装版本
+
+沿用入口的 `run` 和证据目录，用 `xcrun devicectl list devices` 确认 `IPAD_UDID`，指定开发标识 `bundle_id` 后，执行 `xcrun devicectl device info apps --device "$IPAD_UDID" --bundle-id "$bundle_id" --json-output "$run/evidence/installed.json"`。只读复核到此即可。当前版本不能证明升级首次启动或历史事件，空日志记无证据。
+
 ## 真机安装验收
 
 遵守本机 `AGENTS.md`、`docs/ios-development.md` 和主 checkout 的 `docs/ios-ipa-version.md`。新建真机验收包前先在共用版本锁内登记来源和编号。缺登记信息时先完成模拟器可验证项。普通自动化和模拟器测试不分配发行编号。不要向日用或手动验收的 Bundle ID 安装集成测试。真机冒烟另用专门 checkout、标识和未登录数据。

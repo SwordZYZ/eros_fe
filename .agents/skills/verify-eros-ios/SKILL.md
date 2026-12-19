@@ -1,6 +1,6 @@
 ---
 name: verify-eros-ios
-description: Eros-FE iOS / iPadOS 开发验收。用于验证构建、模拟器 UI、分栏导航、收藏、阅读与分享、真机回归或排查启动问题。
+description: Eros-FE iOS / iPadOS 开发验收。构建、模拟器 UI、分栏、收藏、下载与阅读、账号迁移、真机回归和启动排查。
 ---
 
 # Eros-FE iOS / iPadOS
@@ -9,7 +9,7 @@ description: Eros-FE iOS / iPadOS 开发验收。用于验证构建、模拟器 
 
 ## Launch
 
-在仓库根目录同一 shell 执行。先看本机 `docs/ios-development.md`，缺手册或首次配置见[环境与故障](references/troubleshooting.md)。换用独立任务名，先核对设备归属。
+先读本机 `docs/ios-development.md`。真机只读、覆盖安装见[版本与设备](references/versions.md)。以下为模拟器，在仓库根目录同一 shell 换用独立任务名。
 
 ```sh
 task=ios-check
@@ -21,7 +21,7 @@ mkdir -p "$run/evidence" "$IOS_LOG_DIR"
 python3 scripts/ios_simulator.py --check
 ```
 
-`auto` 会复用或新建当前 checkout 的 iPad。仅在确认本任务独占且测试数据可丢弃时使用。否则按[隔离步骤](references/troubleshooting.md)先建新机，设 `sim="$udid"`。集成测试会覆盖安装，结束通常卸载。
+`auto` 按 checkout 复用或新建 iPad。集成测试会覆盖安装且通常卸载。已有设备归属不明或需保留数据时，按[环境与隔离](references/troubleshooting.md)另建专机，设 `sim="$udid"`。
 
 ```sh
 iosdev prepare --simulator &&
@@ -29,7 +29,7 @@ iosdev prepare --simulator &&
   iosdev check && iosdev smoke --simulator "$udid"
 ```
 
-核对本次 smoke 清单的 `device_id` 与 `$udid`。依赖已就绪可省准备。空机无需账号，冒烟自动构建启动。核对 `IOS_SMOKE` 的 `cold_start`、`settings`、`navigation` 三项 PASS 及退出码 0。真机和覆盖安装先看[复用与对照](references/versions.md)。
+核对本次 smoke 清单的 `device_id` 与 `$udid`。依赖已就绪可省准备。空机无需账号，冒烟自动构建启动。核对 `IOS_SMOKE` 的 `cold_start`、`settings`、`navigation` 三项 PASS 及退出码 0。
 
 ## Doctor
 
@@ -37,7 +37,7 @@ iosdev prepare --simulator &&
 
 ## Drive
 
-按[功能地图](features/README.md)选页。每个用例自行构建、启动和驱动。下例依次点击设置、头像、Web，再返回两次。冒烟直接进入样式页，不能证明这些入口。
+按[功能地图](features/README.md)选页。下例自动构建并点击设置 → 头像 → Web，再返回两次。冒烟仅直达样式页。
 
 ```sh
 ioscase(){
