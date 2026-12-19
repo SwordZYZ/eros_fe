@@ -25,4 +25,28 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('invalid rows and multiple checked categories are rejected', () {
+    for (final html in [
+      favoriteForm().replaceFirst('value="9"', 'value="8"'),
+      favoriteForm().replaceFirst('value="9"', 'value="9" checked'),
+      favoriteForm().replaceFirst('value="9"', 'value="10"'),
+    ]) {
+      expect(() => parserAddFavPage(html), throwsFormatException);
+    }
+  });
+
+  test('notes preserve whitespace and missing differs from empty', () {
+    expect(
+      parserAddFavPage(favoriteForm(note: '  text  ')).favNote,
+      '  text  ',
+    );
+    expect(parserAddFavPage(favoriteForm()).favNote, '');
+    expect(
+      parserAddFavPage(
+        favoriteForm().replaceFirst('<textarea></textarea>', ''),
+      ).favNote,
+      isNull,
+    );
+  });
 }

@@ -1,9 +1,7 @@
-import 'package:eros_fe/common/controller/cache_controller.dart';
 import 'package:eros_fe/common/service/controller_tag_service.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/extension.dart';
 import 'package:eros_fe/generated/l10n.dart';
-import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/pages/controller/fav_controller.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_page_controller.dart';
 import 'package:eros_fe/pages/item/controller/galleryitem_controller.dart';
@@ -29,7 +27,7 @@ class GalleryFavController extends GetxController {
   late GalleryPageController _pageController;
   GalleryPageState get _pageState => _pageController.gState;
 
-  final CacheController cacheController = Get.find();
+  late final void Function() _unsubscribe;
 
   GalleryItemController get _itemController =>
       Get.find(tag: _pageController.gState.gid);
@@ -44,7 +42,12 @@ class GalleryFavController extends GetxController {
     super.onInit();
     _pageController = Get.find(tag: galleryTag ?? pageCtrlTag);
 
-    _localFav.value = _pageState.localFav;
+    _unsubscribe = favController.listenFavorites((gid, category, title, local) {
+      if (!isClosed && gid == _pageState.gid) {
+        _pageState.localFav = local;
+        setFav(category, title, updateCard: false);
+      }
+    });
 
     // _favTitle 初始化
     if (_pageState.galleryProvider != null &&
@@ -65,7 +68,11 @@ class GalleryFavController extends GetxController {
     }
   }
 
-  final RxBool _localFav = false.obs;
+  @override
+  void onClose() {
+    _unsubscribe();
+    super.onClose();
+  }
 
   bool get localFav => _pageState.localFav;
 
@@ -75,7 +82,7 @@ class GalleryFavController extends GetxController {
   final RxString _favcat = ''.obs;
   String get favcat => _favcat.value;
 
-  void setFav(String favcat, String favtitle) {
+  void setFav(String favcat, String favtitle, {bool updateCard = true}) {
     final localOnly = favcat.isEmpty && localFav;
     final category = localOnly ? 'l' : favcat;
     final title = localOnly
@@ -87,7 +94,7 @@ class GalleryFavController extends GetxController {
     _favcat.value = category;
 
     try {
-      if (isRegItemController) {
+      if (updateCard && isRegItemController) {
         _itemController.setFavTitleAndFavcat(
           favTitle: title,
           favcat: category,
@@ -113,13 +120,12 @@ class GalleryFavController extends GetxController {
     isLoading = true;
 
     try {
-      final result = await favController.addToLastFavcat(
+      await favController.addToLastFavcat(
         _pageState.galleryProvider?.gid ?? '0',
         _pageState.galleryProvider?.token ?? '',
         lastFavcat,
       );
-      setFav(result.favId, result.favTitle);
-      _removeGalleryCache();
+
     } catch (e, stack) {
       _showUpdateFailure(e, stack);
     } finally {
@@ -158,22 +164,12 @@ class GalleryFavController extends GetxController {
     isLoading = true;
     try {
       // 进行收藏
-      final result = await favController.selectToSave(
+      await favController.selectToSave(
         _pageState.galleryProvider?.gid ?? '0',
         _pageState.galleryProvider?.token ?? '',
         oriFavcat: favcat,
         gallery: _pageState.galleryProvider,
       );
-      // 收藏后处理
-      if (result != null) {
-        if (result.favId == 'l') {
-          _pageState.localFav = true;
-        } else {
-          _ehSettingService.lastFavcat = result.favId;
-        }
-        setFav(result.favId, result.favTitle);
-        _removeGalleryCache();
-      }
     } catch (e, stack) {
       _showUpdateFailure(e, stack);
     } finally {
@@ -190,9 +186,6 @@ class GalleryFavController extends GetxController {
         _pageState.galleryProvider?.gid ?? '0',
         _pageState.galleryProvider?.token ?? '',
       );
-      _removeGalleryCache();
-      if (favcat == 'l' || favcat.isEmpty) _pageState.localFav = false;
-      setFav('', '');
     } catch (e, stack) {
       _showUpdateFailure(e, stack);
     } finally {
@@ -215,12 +208,4 @@ class GalleryFavController extends GetxController {
     }
   }
 
-  void _removeGalleryCache() {
-    if (!isRegItemController) {
-      return;
-    }
-    final url = _itemController.galleryProvider.url;
-    logger.d('delete cache $url');
-    cacheController.clearDioCache(path: '${Api.getBaseUrl()}$url');
-  }
 }

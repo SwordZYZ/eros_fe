@@ -8,6 +8,7 @@ import 'package:eros_fe/index.dart';
 import 'package:flutter/foundation.dart';
 
 import '../request.dart';
+import '../text_form.dart';
 import '../session_cookies.dart';
 import 'exception.dart';
 import 'http_response.dart';
@@ -375,13 +376,13 @@ class UserInfoPageTransformer extends HttpTransformer {
 class PostCommentTransformer extends HttpTransformer {
   @override
   FutureOr<DioHttpResponse<bool>> parse(Response<dynamic> response) {
-    return DioHttpResponse<bool>.success(response.statusCode == 302);
+    return DioHttpResponse<bool>.success(isFormSuccess(response, const {302}));
   }
 }
 
 class TagActionTransformer extends HttpTransformer {
   @override
   FutureOr<DioHttpResponse<bool>> parse(Response<dynamic> response) {
-    return DioHttpResponse<bool>.success(response.statusCode == 302);
+    return DioHttpResponse<bool>.success(isFormSuccess(response, const {302}));
   }
 }

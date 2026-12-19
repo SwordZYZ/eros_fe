@@ -155,6 +155,8 @@ class GalleryPageController extends GetxController
       }
       if (showError) {
         change(null, status: RxStatus.error(errMsg));
+      } else if (refresh && !isClosed) {
+        showToast(L10n.current.gallery_refresh_failed);
       }
     }
   }
@@ -162,6 +164,8 @@ class GalleryPageController extends GetxController
   /// 请求数据
   Future<GalleryProvider?> _fetchData({bool refresh = false}) async {
     try {
+      final session = favoriteSession();
+      final version = _galleryCacheController.favoriteVersion(gState.gid);
       final favoriteAtStart = (
         gState.galleryProvider?.favcat,
         gState.galleryProvider?.favTitle,
@@ -206,33 +210,38 @@ class GalleryPageController extends GetxController
 
         logger.t('^^ postTime ${fetchedGalleryProvider?.postTime}');
 
-        _galleryCacheController.setGalleryProviderCache(
-            gState.galleryProvider?.gid, fetchedGalleryProvider);
         await 200.milliseconds.delay();
       }
 
       time.showTime('fetch galleryProvider end');
 
+      checkFavoriteSession(session);
       if (fetchedGalleryProvider != null) {
         final current = gState.galleryProvider;
         final favorite = Get.isRegistered<GalleryFavController>(tag: galleryTag)
             ? Get.find<GalleryFavController>(tag: galleryTag)
             : null;
         final favoriteChanged =
+            version != _galleryCacheController.favoriteVersion(gState.gid) ||
             favoriteAtStart != (current?.favcat, current?.favTitle);
         final merged = current?.copyWithAll(fetchedGalleryProvider);
-        if (favoriteChanged || (favorite?.isLoading ?? false)) {
+        if (fetchedGalleryProvider.favcat == null || favoriteChanged || (favorite?.isLoading ?? false)) {
           gState.galleryProvider = merged?.copyWith(
             favcat: current?.favcat.oN,
             favTitle: current?.favTitle.oN,
           );
         } else {
           gState.galleryProvider = merged;
-          favorite?.setFav(
-            fetchedGalleryProvider.favcat ?? '',
-            fetchedGalleryProvider.favTitle ?? '',
-          );
+          final category = fetchedGalleryProvider.favcat!;
+          if (refresh && favorite != null) {
+            favorite.favController.syncRefresh(gState.gid, favorite.favcat,
+                category, fetchedGalleryProvider.favTitle ?? '');
+          } else {
+            favorite?.setFav(category, fetchedGalleryProvider.favTitle ?? '');
+          }
         }
+        _galleryCacheController.setGalleryProviderCache(
+            current?.gid, gState.galleryProvider);
       }
 
       gState.currentImagePage = 0;

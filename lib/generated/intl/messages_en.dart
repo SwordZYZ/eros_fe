@@ -179,6 +179,18 @@ class MessageLookup extends MessageLookupByLibrary {
       "Export App Data To File",
     ),
     "favcat": MessageLookupByLibrary.simpleMessage("Favorites"),
+    "favorite_authentication": MessageLookupByLibrary.simpleMessage(
+      "Sign in again to verify your favorites.",
+    ),
+    "favorite_busy": MessageLookupByLibrary.simpleMessage(
+      "A favorites update is already in progress.",
+    ),
+    "favorite_rejected": MessageLookupByLibrary.simpleMessage(
+      "The server rejected the favorites request.",
+    ),
+    "favorite_session_changed": MessageLookupByLibrary.simpleMessage(
+      "The account or site changed. Refresh to check your favorites.",
+    ),
     "favorite_update_failed": MessageLookupByLibrary.simpleMessage(
       "Could not confirm the favorites update. Refresh and try again.",
     ),
@@ -203,6 +215,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "galery_site": MessageLookupByLibrary.simpleMessage("Gallery Site"),
     "gallery_comments": MessageLookupByLibrary.simpleMessage(
       "Gallery Comments",
+    ),
+    "gallery_refresh_failed": MessageLookupByLibrary.simpleMessage(
+      "Refresh failed. Please try again.",
     ),
     "global_setting": MessageLookupByLibrary.simpleMessage("Global Setting"),
     "gray_black": MessageLookupByLibrary.simpleMessage("Gray black"),

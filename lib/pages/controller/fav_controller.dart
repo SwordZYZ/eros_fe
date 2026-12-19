@@ -1,3 +1,4 @@
+import 'package:eros_fe/common/controller/gallerycache_controller.dart';
 import 'package:eros_fe/common/controller/localfav_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
@@ -6,6 +7,7 @@ import 'package:eros_fe/extension.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/models/favcat.dart';
 import 'package:eros_fe/models/gallery_provider.dart';
+import 'package:eros_fe/network/favorite_mutation.dart';
 import 'package:eros_fe/network/request.dart';
 import 'package:eros_fe/pages/gallery/view/gallery_favcat.dart';
 import 'package:eros_fe/pages/item/controller/galleryitem_controller.dart';
@@ -21,38 +23,78 @@ class FavController extends GetxController {
   final EhSettingService _ehSettingService = Get.find();
   final LocalFavController _localFavController = Get.find();
 
-  // 收藏输入框控制器
-  final TextEditingController _favnoteController = TextEditingController();
-  FixedExtentScrollController _fixedExtentScrollController =
-      FixedExtentScrollController();
-
   final FavoriteSelectorController _favoriteSelectorController = Get.find();
+  final _listeners = <void Function(String, String, String, bool)>{};
 
-  void showUpdateFailure(Object error, StackTrace stack) {
-    logger.w(
-      'Could not confirm favorites update',
-      error: error,
-      stackTrace: stack,
-    );
-    showToast(L10n.current.favorite_update_failed);
+  VoidCallback listenFavorites(
+    void Function(String, String, String, bool) listener,
+  ) {
+    _listeners.add(listener);
+    return () => _listeners.remove(listener);
   }
 
-  Future<Favcat?> showFavListDialog(
-    BuildContext context,
-    List<Favcat> favList,
-  ) async {
-    return _ehSettingService.isFavPicker.value
-        ? await _showAddFavPicker(context, favList)
-        : await _showAddFavList(context, favList);
+  void syncRefresh(String gid, String previous, String category, String title) {
+    _favoriteSelectorController.moveFavorite(previous, category);
+    publish(gid, category, title);
+  }
+
+  void publish(String gid, String category, String title) {
+    final local = _localFavController.loacalFavs.any((item) => item.gid == gid);
+    if (!isNetworkFavoriteCategory(category)) {
+      category = local ? 'l' : '';
+      title = local ? L10n.current.local_favorite : '';
+    }
+    if (Get.isRegistered<GalleryCacheController>()) {
+      Get.find<GalleryCacheController>().updateFavorite(
+        gid,
+        category,
+        title,
+        local,
+      );
+    }
+    if (Get.isRegistered<GalleryItemController>(tag: gid)) {
+      Get.find<GalleryItemController>(
+        tag: gid,
+      ).setFavTitleAndFavcat(favTitle: title, favcat: category, local: local);
+    }
+    for (final listener in _listeners.toList()) {
+      listener(gid, category, title, local);
+    }
+  }
+
+  void showUpdateFailure(Object error, StackTrace stack) {
+    final l = L10n.current;
+    final failure = error is FavoriteMutationException ? error : null;
+    logger.w(failure?.diagnostic ?? 'Favorite update failed');
+    final message = switch (failure?.failure) {
+      FavoriteMutationFailure.authentication => l.favorite_authentication,
+      FavoriteMutationFailure.accountChanged => l.favorite_session_changed,
+      FavoriteMutationFailure.busy => l.favorite_busy,
+      FavoriteMutationFailure.rejected => l.favorite_rejected,
+      _ => l.favorite_update_failed,
+    };
+    showToast(
+      failure?.phase == FavoriteMutationPhase.confirmation &&
+              failure?.failure != FavoriteMutationFailure.unconfirmed
+          ? '$message ${l.favorite_update_failed}'
+          : message,
+    );
   }
 
   /// 添加收藏 Picker 形式
   Future<Favcat?> _showAddFavPicker(
     BuildContext context,
     List<Favcat> favList,
+    TextEditingController note,
+    ValueChanged<String> onChanged,
+    String initial,
   ) async {
     final choices = favList.where((fav) => fav.favId != 'a').toList();
 
+    final index = choices.indexWhere((fav) => fav.favId == initial);
+    final picker = FixedExtentScrollController(
+      initialItem: index < 0 ? 0 : index,
+    );
     final List<Widget> _favPickerList = List<Widget>.from(
       choices.map(
         (Favcat e) => Row(
@@ -91,14 +133,15 @@ class FavController extends GetxController {
                 Container(
                   height: 250,
                   child: CupertinoPicker(
-                    scrollController: _fixedExtentScrollController,
+                    scrollController: picker,
                     itemExtent: 30,
                     onSelectedItemChanged: null,
                     children: _favPickerList,
                   ),
                 ),
                 CupertinoTextField(
-                  controller: _favnoteController,
+                  controller: note,
+                  onChanged: onChanged,
                   maxLines: null,
                   decoration: BoxDecoration(
                     color: ehTheme.favnoteTextFieldBackgroundColor,
@@ -120,8 +163,9 @@ class FavController extends GetxController {
               onPressed: () {
                 // 返回数据
                 Get.back(
-                  result: choices[_fixedExtentScrollController.selectedItem]
-                      .copyWith(note: _favnoteController.text.oN),
+                  result: choices[picker.selectedItem].copyWith(
+                    note: note.text.oN,
+                  ),
                 );
               },
             ),
@@ -135,6 +179,8 @@ class FavController extends GetxController {
   Future<Favcat?> _showAddFavList(
     BuildContext context,
     List<Favcat> favList,
+    TextEditingController note,
+    ValueChanged<String> onChanged,
   ) async {
     final List<Widget> _favcatList = List<Widget>.from(
       favList
@@ -146,9 +192,7 @@ class FavController extends GetxController {
               totNum: fav.totNum,
               onTap: () {
                 // 返回数据
-                Get.back(
-                  result: fav.copyWith(note: _favnoteController.text.oN),
-                );
+                Get.back(result: fav.copyWith(note: note.text.oN));
               },
             ),
           ),
@@ -174,7 +218,8 @@ class FavController extends GetxController {
               children: <Widget>[
                 ..._favcatList,
                 CupertinoTextField(
-                  controller: _favnoteController,
+                  controller: note,
+                  onChanged: onChanged,
                   maxLines: null,
                   decoration: BoxDecoration(
                     color: ehTheme.favnoteTextFieldBackgroundColor,
@@ -205,16 +250,20 @@ class FavController extends GetxController {
     String oriFavcat = '',
     String oriFavnote = '',
   }) async {
-    logger.d('bbb add fav $gid $token');
     final String _lastFavcat = _ehSettingService.lastFavcat;
 
-    _favnoteController.text = oriFavnote;
-
     // 添加到上次收藏夹
-    if (oriFavcat.isEmpty && _ehSettingService.isFavLongTap.value &&
+    if (oriFavcat.isEmpty &&
+        _ehSettingService.isFavLongTap.value &&
         hasOnlineCategory(_lastFavcat)) {
       logger.t('添加到上次收藏夹');
-      return addToLastFavcat(gid, token, _lastFavcat, oriFavcat: oriFavcat);
+      return addToLastFavcat(
+        gid,
+        token,
+        _lastFavcat,
+        oriFavcat: oriFavcat,
+        oriFavnote: oriFavnote,
+      );
     } else {
       // 手选收藏夹
       logger.t('手选收藏夹');
@@ -230,124 +279,110 @@ class FavController extends GetxController {
     VoidCallback? startLoading,
     GalleryProvider? gallery,
   }) async {
-    _favnoteController.clear();
-    final BuildContext context = Get.context!;
-
-    final List<Favcat> favList = _favoriteSelectorController.favcatList;
-
-    if (oriFavcat.isNotEmpty) {
-      final _oriFav = int.tryParse(oriFavcat) ?? 0;
-      logger.d('_oriFav $_oriFav');
-      _fixedExtentScrollController = FixedExtentScrollController(
-        initialItem: _oriFav,
-      );
-    } else {
-      _fixedExtentScrollController = FixedExtentScrollController();
-    }
-
-    // A read failure must not prevent choosing a category or saving locally.
+    final session = favoriteSession();
+    final favList = _favoriteSelectorController.favcatList.toList();
+    final note = TextEditingController();
+    var edited = false;
     var selecting = true;
-    if (favList.any((fav) => _isOnlineCategory(fav.favId))) {
-      final picker = _fixedExtentScrollController;
-      galleryGetFavorite(gid, token)
-          .then((saved) {
-            if (!selecting || picker != _fixedExtentScrollController) return;
-            if (_favnoteController.text.isEmpty) {
-              _favnoteController.text = saved.favNote ?? '';
-            }
-          })
-          .catchError((Object error, StackTrace stack) {
-            logger.w(
-              'Could not read favorites form',
-              error: error,
-              stackTrace: stack,
-            );
-          });
+    var loaded = false;
+    void onChanged(String _) => edited = true;
+    if (favList.any((fav) => isNetworkFavoriteCategory(fav.favId))) {
+      galleryGetFavorite(gid, token).then(
+        (saved) {
+          if (!selecting || edited || session != favoriteSession()) return;
+          loaded = saved.favNote != null;
+          note.text = saved.favNote ?? '';
+        },
+        onError: (Object _) {
+          logger.w('Could not read favorites form');
+        },
+      );
     }
 
-    // diaolog 获取选择结果
-    Favcat? result;
+    final Favcat? result;
     try {
-      result = await showFavListDialog(context, favList);
-    } catch (e, stack) {
-      logger.e('$e\n$stack');
+      result = _ehSettingService.isFavPicker.value
+          ? await _showAddFavPicker(
+              Get.context!,
+              favList,
+              note,
+              onChanged,
+              oriFavcat,
+            )
+          : await _showAddFavList(Get.context!, favList, note, onChanged);
     } finally {
       selecting = false;
     }
-
-    logger.t('$result  ${result.runtimeType}');
-
-    if (result != null) {
-      startLoading?.call();
-      logger.t('add fav $result');
-
-      final String _favcat = result.favId;
-      final String _favnote = result.note ?? '';
-      if (_favcat != 'l') {
-        await galleryAddFavorite(
-          gid,
-          token,
-          favcat: _favcat,
-          favnote: _favnote,
-        );
-      } else {
-        _localFavController.addLocalFav(
-          gallery ?? Get.find<GalleryItemController>(tag: gid).galleryProvider,
-        );
-      }
-      if (oriFavcat != _favcat) {
-        if (oriFavcat.isNotEmpty) {
-          _favoriteSelectorController.decrease(oriFavcat);
-        }
-        _favoriteSelectorController.increase(_favcat);
-      }
-
-      return result;
+    if (result == null) return null;
+    startLoading?.call();
+    if (result.favId == 'l') {
+      _localFavController.addLocalFav(
+        gallery ?? Get.find<GalleryItemController>(tag: gid).galleryProvider,
+      );
+      _favoriteSelectorController.addAllFavList([]);
+      final remote =
+          session == favoriteSession() && isNetworkFavoriteCategory(oriFavcat)
+          ? favList.firstWhereOrNull((fav) => fav.favId == oriFavcat)
+          : null;
+      publish(gid, remote?.favId ?? '', remote?.favTitle ?? '');
     } else {
-      return null;
+      checkFavoriteSession(session);
+      if (isNetworkFavoriteCategory(oriFavcat) && !edited && !loaded) {
+        throw const FavoriteMutationException(
+          FavoriteMutationFailure.unconfirmed,
+        );
+      }
+      await _save(gid, token, oriFavcat, result, result.note ?? '');
     }
+    return result;
   }
 
-  bool _isOnlineCategory(String id) => RegExp(r'^[0-9]$').hasMatch(id);
-
   bool hasOnlineCategory(String id) =>
-      _isOnlineCategory(id) &&
+      isNetworkFavoriteCategory(id) &&
       _favoriteSelectorController.favcatList.any((fav) => fav.favId == id);
+
+  Future<void> _save(
+    String gid,
+    String token,
+    String previous,
+    Favcat? next,
+    String note,
+  ) async {
+    final session = favoriteSession();
+    final category = next?.favId ?? '';
+    await galleryAddFavorite(
+      gid,
+      token,
+      favcat: next?.favId ?? 'favdel',
+      favnote: note,
+    );
+    checkFavoriteSession(session);
+    if (next != null) _ehSettingService.lastFavcat = category;
+    _favoriteSelectorController.moveFavorite(previous, category);
+    publish(gid, category, next?.favTitle ?? '');
+  }
 
   Future<Favcat> addToLastFavcat(
     String gid,
     String token,
-    String _lastFavcat, {
+    String lastFavcat, {
     String oriFavcat = '',
     String oriFavnote = '',
   }) async {
     final category = _favoriteSelectorController.favcatList.firstWhere(
-      (fav) => fav.favId == _lastFavcat && _isOnlineCategory(fav.favId),
+      (fav) => fav.favId == lastFavcat && isNetworkFavoriteCategory(fav.favId),
     );
-    await galleryAddFavorite(
-      gid,
-      token,
-      favcat: category.favId,
-      favnote: oriFavnote,
-    );
-    if (oriFavcat != category.favId) {
-      if (oriFavcat.isNotEmpty) {
-        _favoriteSelectorController.decrease(oriFavcat);
-      }
-      _favoriteSelectorController.increase(category.favId);
-    }
+    await _save(gid, token, oriFavcat, category, oriFavnote);
     return category;
   }
 
-  /// 删除收藏
   Future<void> delFav(String favcat, String gid, String token) async {
-    if (favcat.isNotEmpty && favcat != 'l') {
-      logger.t('取消网络收藏');
-      await galleryAddFavorite(gid, token);
-    } else {
-      logger.t('取消本地收藏');
+    if (isNetworkFavoriteCategory(favcat)) {
+      await _save(gid, token, favcat, null, '');
+    } else if (favcat == 'l') {
       _localFavController.removeFavByGid(gid);
+      _favoriteSelectorController.addAllFavList([]);
+      publish(gid, '', '');
     }
-    _favoriteSelectorController.decrease(favcat);
   }
 }

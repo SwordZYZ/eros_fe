@@ -30,7 +30,7 @@ class FavoriteSelectorController extends GetxController
 
   int get _allNetworkFavcatCount {
     int _totnum = 0;
-    for (final Favcat favcat in state ?? []) {
+    for (final Favcat favcat in _favcatList) {
       if (favcat.favId != 'a' && favcat.favId != 'l') {
         _totnum += favcat.totNum ?? 0;
       }
@@ -60,31 +60,42 @@ class FavoriteSelectorController extends GetxController
     });
   }
 
-  int beginCategoryRequest() => ++_categoryRequest;
+  FavoriteSession? _categorySession;
+
+  int beginCategoryRequest() {
+    final session = favoriteSession();
+    if (session != _categorySession) {
+      _appliedCategoryRequest = _categoryRequest;
+      _categorySession = session;
+    }
+    return ++_categoryRequest;
+  }
 
   void applyCategoryResponse(int request, List<Favcat> categories) {
-    if (isClosed || request <= _appliedCategoryRequest) return;
+    if (isClosed || _categorySession != favoriteSession() || request <= _appliedCategoryRequest) return;
     if (categories.isNotEmpty) {
       _appliedCategoryRequest = request;
     }
     addAllFavList(categories);
   }
 
-  void increase(String favId) {
-    final _index = _favcatList.indexWhere((element) => element.favId == favId);
-    final int _num = (_favcatList[_index].totNum ?? 0) + 1;
-    _appliedCategoryRequest = ++_categoryRequest;
-    _favcatList[_index] = _favcatList[_index].copyWith(totNum: _num.oN);
-    logger.t(' $_num');
-    change(_favcatList, status: RxStatus.success());
+  void moveFavorite(String previous, String next) {
+    if (previous == next) return;
+    if (previous != 'l' && previous.isNotEmpty) decrease(previous);
+    if (next != 'l' && next.isNotEmpty) increase(next);
   }
 
-  void decrease(String favId) {
-    final _index = _favcatList.indexWhere((element) => element.favId == favId);
-    final int _num = (_favcatList[_index].totNum ?? 1) - 1;
+  void increase(String favId) => _adjust(favId, 1);
+
+  void decrease(String favId) => _adjust(favId, -1);
+
+  void _adjust(String id, int delta) {
+    final index = _favcatList.indexWhere((fav) => fav.favId == id);
+    if (index < 0 || id == 'a') return;
+    final fav = _favcatList[index];
+    final count = (fav.totNum ?? 0) + delta;
     _appliedCategoryRequest = ++_categoryRequest;
-    _favcatList[_index] = _favcatList[_index].copyWith(totNum: _num.oN);
-    change(_favcatList, status: RxStatus.success());
+    addAllFavList([fav.copyWith(totNum: (count < 0 ? 0 : count).oN)]);
   }
 
   void addAllFavList(List<Favcat> list, {bool isUpdate = true}) {

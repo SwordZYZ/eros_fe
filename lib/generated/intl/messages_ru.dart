@@ -185,6 +185,18 @@ class MessageLookup extends MessageLookupByLibrary {
       "Export App Data To File",
     ),
     "favcat": MessageLookupByLibrary.simpleMessage("Избранное"),
+    "favorite_authentication": MessageLookupByLibrary.simpleMessage(
+      "Войдите снова и проверьте избранное.",
+    ),
+    "favorite_busy": MessageLookupByLibrary.simpleMessage(
+      "Избранное уже обновляется.",
+    ),
+    "favorite_rejected": MessageLookupByLibrary.simpleMessage(
+      "Сервер отклонил запрос на изменение избранного.",
+    ),
+    "favorite_session_changed": MessageLookupByLibrary.simpleMessage(
+      "Аккаунт или сайт изменился. Обновите страницу и проверьте избранное.",
+    ),
     "favorite_update_failed": MessageLookupByLibrary.simpleMessage(
       "Не удалось подтвердить изменение избранного. Обновите страницу и повторите попытку.",
     ),
@@ -211,6 +223,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "galery_site": MessageLookupByLibrary.simpleMessage("Каталог галереи"),
     "gallery_comments": MessageLookupByLibrary.simpleMessage(
       "Комментарии галереи",
+    ),
+    "gallery_refresh_failed": MessageLookupByLibrary.simpleMessage(
+      "Не удалось обновить страницу. Повторите попытку.",
     ),
     "global_setting": MessageLookupByLibrary.simpleMessage("Как в настройках"),
     "gray_black": MessageLookupByLibrary.simpleMessage("Тёмная"),

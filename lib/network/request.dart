@@ -15,10 +15,13 @@ import 'package:eros_fe/pages/gallery/controller/torrent_controller.dart';
 import 'package:eros_fe/pages/tab/fetch_list.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart' hide FormData, Response, MultipartFile;
+import 'package:html/parser.dart' show parse;
 import 'package:http_parser/http_parser.dart' as http_parser;
 
 import 'api.dart';
 import 'app_dio/pdio.dart';
+import 'favorite_mutation.dart';
+import 'text_form.dart';
 
 Options getCacheOptions({
   bool refresh = false,
@@ -224,7 +227,7 @@ Future<GalleryProvider?> getGalleryDetail({
   DioHttpResponse httpResponse = await dioHttpClient.get(
     url,
     httpTransformer: GalleryHttpTransformer(),
-    options: getCacheOptions(refresh: refresh),
+    options: getCacheOptions(refresh: refresh, allowStaleOnError: !refresh),
     cancelToken: cancelToken,
   );
   logger.t('httpResponse.ok ${httpResponse.ok}');
@@ -416,15 +419,15 @@ Future<String> postArchiverRemoteDownload(
 ) async {
   DioHttpClient dioHttpClient = DioHttpClient(dioConfig: globalDioConfig);
 
-  final formData = FormData.fromMap({
+  final formData = {
     'hathdl_xres': resolution.trim(),
-  });
+  };
 
   DioHttpResponse httpResponse = await dioHttpClient.post(
     url,
     data: formData,
     httpTransformer: GalleryArchiverRemoteDownloadResponseTransformer(),
-    options: getCacheOptions(refresh: true),
+    options: textFormOptions(getCacheOptions(refresh: true)),
   );
 
   if (httpResponse.ok && httpResponse.data is String) {
@@ -439,17 +442,17 @@ Future<String> postArchiverLocalDownload(
   String? dltype,
   String? dlcheck,
 }) async {
-  final formData = FormData.fromMap({
+  final formData = {
     if (dltype != null) 'dltype': dltype.trim(),
     if (dlcheck != null) 'dlcheck': dlcheck.trim(),
-  });
+  };
   DioHttpClient dioHttpClient = DioHttpClient(dioConfig: globalDioConfig);
 
   DioHttpResponse httpResponse = await dioHttpClient.post(
     url,
     data: formData,
     httpTransformer: GalleryArchiverLocalDownloadResponseTransformer(),
-    options: getCacheOptions(refresh: true),
+    options: textFormOptions(getCacheOptions(refresh: true)),
   );
 
   if (httpResponse.ok && httpResponse.data is String) {
@@ -610,7 +613,7 @@ Future<bool> actionMytags({
 }) async {
   const url = '/mytags';
 
-  final formData = FormData.fromMap(dataMap);
+  final formData = dataMap;
 
   DioHttpClient dioHttpClient = DioHttpClient(dioConfig: globalDioConfig);
 
@@ -619,7 +622,7 @@ Future<bool> actionMytags({
     queryParameters: queryParameters,
     data: formData,
     httpTransformer: TagActionTransformer(),
-    options: getCacheOptions(refresh: true)
+    options: textFormOptions(getCacheOptions(refresh: true))
       ..followRedirects = false
       ..validateStatus = (status) => (status ?? 0) < 500,
   );
@@ -644,7 +647,7 @@ Future<EhSettings?> postEhProfile({
     if (profileSet != null) 'profile_set': profileSet.trim(),
   };
 
-  final formData = FormData.fromMap(paramMap ?? dataMap);
+  final formData = paramMap ?? dataMap;
   DioHttpClient dioHttpClient = DioHttpClient(dioConfig: globalDioConfig);
   const String url = '/uconfig.php';
 
@@ -653,7 +656,7 @@ Future<EhSettings?> postEhProfile({
     data: formData,
     // data: _dataString,
     httpTransformer: UconfigHttpTransformer(),
-    options: getCacheOptions(refresh: refresh),
+    options: textFormOptions(getCacheOptions(refresh: refresh)),
   );
 
   if (httpResponse.ok && httpResponse.data is EhSettings) {
@@ -918,10 +921,10 @@ Future<bool?> postComment({
   final String url = '/g/$gid/$token';
   DioHttpClient dioHttpClient = DioHttpClient(dioConfig: globalDioConfig);
 
-  final data = FormData.fromMap({
+  final data = {
     isEdit ? 'commenttext_edit' : 'commenttext_new': comment,
     if (isEdit && commentId != null) 'edit_comment': int.parse(commentId),
-  });
+  };
 
   DioHttpResponse httpResponse = await dioHttpClient.post(
     url,
@@ -929,13 +932,11 @@ Future<bool?> postComment({
     httpTransformer: HttpTransformerBuilder(
       (response) {
         logger.d('statusCode ${response.statusCode}');
-        return DioHttpResponse<bool>.success(response.statusCode == 200 ||
-            response.statusCode == 302 ||
-            response.statusCode == 303);
+        return DioHttpResponse<bool>.success(isFormSuccess(response, const {200, 302, 303}));
       },
     ),
-    options: getCacheOptions(refresh: true)
-      ..followRedirects = true
+    options: textFormOptions(getCacheOptions(refresh: true))
+      ..followRedirects = false
       ..validateStatus = (status) => (status ?? 0) < 500,
   );
 
@@ -954,66 +955,132 @@ Map<String, dynamic> _galleryFavoriteQuery(String gid, String token) => {
       'act': 'addfav',
     };
 
-Options _galleryFavoriteOptions() =>
-    const CacheOptions(policy: CachePolicy.noCache, store: null).toOptions()
-      ..responseType = ResponseType.plain
-      ..validateStatus =
-          (status) => status != null && status >= 200 && status < 300;
+typedef FavoriteSession = ({UserController user, int generation, String? member, String site, String? base});
 
-Future<void> galleryAddFavorite(
-  String gid,
-  String token, {
-  String favcat = 'favdel',
-  String favnote = '',
-}) async {
-  final dioHttpClient = DioHttpClient(dioConfig: globalDioConfig);
-  final httpResponse = await dioHttpClient.post(
-    _galleryFavoritePath,
-    queryParameters: _galleryFavoriteQuery(gid, token),
-    data: {
-      'favcat': favcat,
-      'update': '1',
-      'favnote': favnote,
-      'apply': favcat == 'favdel' ? 'Apply Changes' : 'Add to Favorites',
-    },
-    options: _galleryFavoriteOptions()
-      ..contentType = Headers.formUrlEncodedContentType,
-  );
-  if (!httpResponse.ok) {
-    throw httpResponse.error ?? HttpException('Favorite request failed');
-  }
+FavoriteSession favoriteSession() {
+  final user = Get.find<UserController>();
+  return (user: user, generation: user.generation, member: user.user.value.memberId,
+    site: Api.getBaseUrl(), base: globalDioConfig.baseUrl);
+}
 
-  // A rejected write can also return HTTP 200. Read the saved form from
-  // the same site with caching disabled before updating any local state.
-  final saved = await _getGalleryFavorite(dioHttpClient, gid, token);
-  final expectedCategory = favcat == 'favdel' ? null : favcat;
-  if (saved.selectFavcat != expectedCategory ||
-      (expectedCategory != null && (saved.favNote ?? '') != favnote.trim())) {
-    throw HttpException('The server did not confirm the favorites update');
+void checkFavoriteSession(FavoriteSession expected) {
+  if (expected != favoriteSession()) {
+    throw const FavoriteMutationException(FavoriteMutationFailure.accountChanged);
   }
 }
 
-Future<FavAdd> galleryGetFavorite(String gid, String token) =>
-    _getGalleryFavorite(
-      DioHttpClient(dioConfig: globalDioConfig),
-      gid,
-      token,
-    );
+final Set<String> _inFlightFavoriteGids = <String>{};
 
-Future<FavAdd> _getGalleryFavorite(
-  DioHttpClient dioHttpClient,
-  String gid,
-  String token,
-) async {
-  final httpResponse = await dioHttpClient.get(
-    _galleryFavoritePath,
-    queryParameters: _galleryFavoriteQuery(gid, token),
-    options: _galleryFavoriteOptions(),
-  );
-  if (!httpResponse.ok || httpResponse.data is! String) {
-    throw httpResponse.error ?? HttpException('Could not read the favorite form');
+Options _favoriteRequestOptions({bool form = false}) =>
+    const CacheOptions(policy: CachePolicy.noCache, store: null).toOptions()
+      ..extra!['favoriteRequest'] = true
+      ..headers = {'Cache-Control': 'no-cache'}
+      ..contentType = form ? Headers.formUrlEncodedContentType : null
+      ..responseType = ResponseType.plain
+      ..followRedirects = false
+      ..validateStatus =
+          ((status) => status != null && status >= 200 && status < 600)
+      ..sendTimeout = const Duration(seconds: 20)
+      ..receiveTimeout = const Duration(seconds: 20);
+
+Future<String> _favoriteRequest(AppDio client, String path, CancelToken cancel,
+    {Map<String,dynamic>? query, Map<String,String>? form}) async {
+  final phase = form == null ? FavoriteMutationPhase.confirmation : FavoriteMutationPhase.submit;
+  try {
+    final response = await client.request<String>(path, queryParameters: query,
+      data: form, cancelToken: cancel, options: _favoriteRequestOptions(form: form != null)
+        ..method = form == null ? 'GET' : 'POST');
+    checkFavoriteResponse(response, phase);
+    return response.data ?? '';
+  } on DioException catch (error) {
+    if (error.response != null) checkFavoriteResponse(error.response!, phase);
+    throw FavoriteMutationException(FavoriteMutationFailure.unconfirmed, phase: phase);
   }
-  return compute(parserAddFavPage, httpResponse.data as String);
+}
+
+Future<void> galleryAddFavorite(String gid, String token, {
+    String favcat = 'favdel', String favnote = '', Duration timeout = const Duration(seconds: 30),
+}) async {
+  final session = favoriteSession();
+  if (!session.user.isLogin) {
+    throw const FavoriteMutationException(FavoriteMutationFailure.authentication);
+  }
+  if (!_inFlightFavoriteGids.add(gid)) {
+    throw const FavoriteMutationException(FavoriteMutationFailure.busy);
+  }
+  final cancel = CancelToken();
+  final submitCancel = CancelToken();
+  AppDio? transport;
+  void checkAccount() {
+    checkFavoriteSession(session);
+    if (cancel.isCancelled) throw const FavoriteMutationException(FavoriteMutationFailure.unconfirmed);
+  }
+  try {
+    final client = transport = AppDio(dioConfig: globalDioConfig.copyWith(connectTimeout: 10000));
+    client.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      if (session != favoriteSession() || cancel.isCancelled) {
+        return handler.reject(DioException.requestCancelled(requestOptions: options, reason: 'Favorite session changed'));
+      }
+      handler.next(options);
+    }));
+    final query = _galleryFavoriteQuery(gid, token);
+    final deadline = Stopwatch()..start();
+    await confirmFavoriteMutation(
+      category: favcat, note: favnote, checkAccount: checkAccount,
+      submit: () async {
+        await _favoriteRequest(client, _galleryFavoritePath, submitCancel, query: query, form: {
+          'favcat': favcat, 'update': '1', 'favnote': favnote,
+          'apply': favcat == 'favdel' ? 'Apply Changes' : 'Add to Favorites',
+        }).timeout(const Duration(seconds: 20), onTimeout: () {
+          submitCancel.cancel();
+          throw TimeoutException('Favorite submission timed out');
+        });
+      },
+      readBack: () async {
+        final html = await _favoriteRequest(client, '/g/$gid/$token/', cancel);
+        checkAccount();
+        final (category, title) = parseDetailFavorite(parse(html));
+        if (category != favcat || category == null || category.isEmpty) {
+          return FavoriteServerSnapshot(category: category);
+        }
+        final popup = parserAddFavPage(await _favoriteRequest(client, _galleryFavoritePath, cancel, query: query));
+        return FavoriteServerSnapshot(category: category, title: title ?? '',
+          note: popup.selectFavcat == category ? popup.favNote : null);
+      },
+    ).timeout(timeout, onTimeout: () {
+      cancel.cancel();
+      submitCancel.cancel();
+      throw const FavoriteMutationException(FavoriteMutationFailure.unconfirmed, phase: FavoriteMutationPhase.confirmation);
+    });
+    checkAccount();
+    // Cache cleanup failure must not turn a confirmed mutation into a failure.
+    try {
+      for (final base in {EHConst.EH_BASE_URL, EHConst.EX_BASE_URL, session.base}) {
+        if (base == null || deadline.elapsed >= timeout) break;
+        await Api.cacheOption.store
+            ?.deleteFromPath(RegExp('${RegExp.escape(base)}/(?:g/${RegExp.escape(gid)}/|favorites\\.php)')).timeout(timeout - deadline.elapsed);
+      }
+    } catch (_) {
+      logger.w('Favorite saved; detail HTTP cache invalidation failed');
+    }
+    checkAccount();
+  } finally {
+    _inFlightFavoriteGids.remove(gid);
+    transport?.close(force: true);
+  }
+}
+
+Future<FavAdd> galleryGetFavorite(String gid, String token) async {
+  final session = favoriteSession();
+  final client = AppDio(dioConfig: globalDioConfig);
+  try {
+    final html = await _favoriteRequest(client, _galleryFavoritePath,
+        CancelToken(), query: _galleryFavoriteQuery(gid,token));
+    checkFavoriteSession(session);
+    return parserAddFavPage(html);
+  } finally {
+    client.close(force: true);
+  }
 }
 
 Future<Map> getGithubApi(String url) async {

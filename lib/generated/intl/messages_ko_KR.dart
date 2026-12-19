@@ -163,6 +163,16 @@ class MessageLookup extends MessageLookupByLibrary {
       "Export App Data To File",
     ),
     "favcat": MessageLookupByLibrary.simpleMessage("즐겨찾기"),
+    "favorite_authentication": MessageLookupByLibrary.simpleMessage(
+      "다시 로그인하여 즐겨찾기를 확인하세요.",
+    ),
+    "favorite_busy": MessageLookupByLibrary.simpleMessage("즐겨찾기를 업데이트하는 중입니다."),
+    "favorite_rejected": MessageLookupByLibrary.simpleMessage(
+      "서버에서 즐겨찾기 요청을 거부했습니다.",
+    ),
+    "favorite_session_changed": MessageLookupByLibrary.simpleMessage(
+      "계정 또는 사이트가 변경되었습니다. 새로고침하여 즐겨찾기를 확인하세요.",
+    ),
     "favorite_update_failed": MessageLookupByLibrary.simpleMessage(
       "즐겨찾기 변경을 확인할 수 없습니다. 새로고침한 후 다시 시도하세요.",
     ),
@@ -184,6 +194,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "fullscreen": MessageLookupByLibrary.simpleMessage("Fullscreen"),
     "galery_site": MessageLookupByLibrary.simpleMessage("갤러리 사이트"),
     "gallery_comments": MessageLookupByLibrary.simpleMessage("갤러리 댓글"),
+    "gallery_refresh_failed": MessageLookupByLibrary.simpleMessage(
+      "새로고침에 실패했습니다. 다시 시도하세요.",
+    ),
     "global_setting": MessageLookupByLibrary.simpleMessage("Global Setting"),
     "gray_black": MessageLookupByLibrary.simpleMessage("회색 (Gray)"),
     "group": MessageLookupByLibrary.simpleMessage("Group"),

@@ -145,6 +145,16 @@ class MessageLookup extends MessageLookupByLibrary {
       "データを外部ストレージにエクスポートしてバックアップ",
     ),
     "favcat": MessageLookupByLibrary.simpleMessage("お気に入り"),
+    "favorite_authentication": MessageLookupByLibrary.simpleMessage(
+      "再度ログインしてお気に入りを確認してください。",
+    ),
+    "favorite_busy": MessageLookupByLibrary.simpleMessage("お気に入りを更新中です。"),
+    "favorite_rejected": MessageLookupByLibrary.simpleMessage(
+      "サーバーがお気に入りの要求を拒否しました。",
+    ),
+    "favorite_session_changed": MessageLookupByLibrary.simpleMessage(
+      "アカウントまたはサイトが変わりました。更新してお気に入りを確認してください。",
+    ),
     "favorite_update_failed": MessageLookupByLibrary.simpleMessage(
       "お気に入りの更新を確認できませんでした。更新してから再試行してください。",
     ),
@@ -168,6 +178,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "fullscreen": MessageLookupByLibrary.simpleMessage("フルスクリーン"),
     "galery_site": MessageLookupByLibrary.simpleMessage("ギャラリーサイト"),
     "gallery_comments": MessageLookupByLibrary.simpleMessage("コメント"),
+    "gallery_refresh_failed": MessageLookupByLibrary.simpleMessage(
+      "更新に失敗しました。もう一度お試しください。",
+    ),
     "global_setting": MessageLookupByLibrary.simpleMessage("通常"),
     "gray_black": MessageLookupByLibrary.simpleMessage("灰色"),
     "group": MessageLookupByLibrary.simpleMessage("総合"),

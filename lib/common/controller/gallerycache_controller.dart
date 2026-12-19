@@ -4,6 +4,9 @@ import 'dart:convert';
 import 'package:eros_fe/common/controller/mysql_controller.dart';
 import 'package:eros_fe/common/controller/webdav_controller.dart';
 import 'package:eros_fe/common/global.dart';
+import 'package:eros_fe/common/controller/user_controller.dart';
+import 'package:eros_fe/extension.dart';
+import 'package:eros_fe/network/request.dart' show favoriteSession, FavoriteSession;
 import 'package:eros_fe/models/base/eh_models.dart';
 import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/pages/image_view/common.dart';
@@ -63,11 +66,46 @@ class GalleryCacheController extends GetxController {
     }
   }
 
+  FavoriteSession? _session;
+  final _favoriteVersions = <String, int>{};
+
+  void _checkSession() {
+    if (!Get.isRegistered<UserController>()) return;
+    final current = favoriteSession();
+    if (_session == current) return;
+    if (_session != null) {
+      _galleryProviderCache.clear();
+      pageStateList.clear();
+      _favoriteVersions.clear();
+    }
+    _session = current;
+  }
+
+  int favoriteVersion(String gid) {
+    _checkSession();
+    return _favoriteVersions[gid] ?? 0;
+  }
+
+  void updateFavorite(String gid, String category, String title, bool local) {
+    _checkSession();
+    _favoriteVersions[gid] = favoriteVersion(gid) + 1;
+    GalleryProvider? apply(GalleryProvider? item) => item?.copyWith(
+        favcat: category.oN, favTitle: title.oN, localFav: local.oN);
+    if (_galleryProviderCache.containsKey(gid)) {
+      _galleryProviderCache[gid] = apply(_galleryProviderCache[gid]);
+    }
+    for (final page in pageStateList.where((page) => page.gid == gid)) {
+      page.galleryProvider = apply(page.galleryProvider);
+    }
+  }
+
   GalleryProvider? getGalleryProviderCache(String? gid) {
+    _checkSession();
     return _galleryProviderCache[gid ?? ''];
   }
 
   void setGalleryProviderCache(String? gid, GalleryProvider? galleryProvider) {
+    _checkSession();
     logger.t('setGalleryProviderCache');
     // clone一个新的对象 避免后续加载更多image影响
     _galleryProviderCache[gid ?? ''] = galleryProvider?.clone();
@@ -203,6 +241,7 @@ class GalleryCacheController extends GetxController {
   final List<GalleryPageState> pageStateList = [];
 
   void addGalleryPageState(GalleryPageState state) {
+    _checkSession();
     if (state.firstPageImage.isEmpty) {
       return;
     }
@@ -222,6 +261,7 @@ class GalleryCacheController extends GetxController {
   }
 
   GalleryPageState? getGalleryPageState(String gid) {
+    _checkSession();
     return pageStateList.firstWhereOrNull((element) => element.gid == gid);
   }
 }

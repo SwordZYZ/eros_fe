@@ -1,41 +1,37 @@
 import 'package:eros_fe/models/base/eh_models.dart';
-import 'package:html/dom.dart';
 import 'package:html/parser.dart' show parse;
 
 FavAdd parserAddFavPage(String? response) {
-  // 解析响应信息dom
-  final Document document = parse(response);
-
-  final List<Favcat> favList = <Favcat>[];
-
-  String? select;
-  final List<Element> favcats = document.querySelectorAll(
-    '#galpop > div > div.nosel > div',
-  );
-  for (final Element fav in favcats) {
-    final List<Element> divs = fav.querySelectorAll('div');
-    final input = fav.querySelector('input[name="favcat"]');
-    final favId = input?.attributes['value']?.trim();
-    if (favId == null || !RegExp(r'^[0-9]$').hasMatch(favId)) {
-      continue;
-    }
-    if (divs.length < 3) {
+  final document = parse(response);
+  final root = document.querySelector('#galpop');
+  if (root == null) {
+    throw const FormatException('Invalid favorite popup');
+  }
+  final categories = <Favcat>[];
+  String? selected;
+  final inputs = root.querySelectorAll('input[name="favcat"]');
+  for (final input in inputs) {
+    final id = input.attributes['value'] ?? '';
+    if (id == 'favdel' && !input.attributes.containsKey('checked')) continue;
+    if (!RegExp(r'^[0-9]$').hasMatch(id)) {
       throw const FormatException('Invalid favorite category');
     }
-    if (input!.attributes.containsKey('checked')) {
-      if (select != null) {
-        throw const FormatException('Multiple favorite categories selected');
+    final row = input.parent?.parent;
+    final title = row != null && row.children.length >= 3
+        ? row.children[2].text.trim()
+        : '';
+    categories.add(Favcat(favId: id, favTitle: title));
+    if (input.attributes.containsKey('checked')) {
+      if (selected != null) {
+        throw const FormatException('Multiple favorites selected');
       }
-      select = favId;
+      selected = id;
     }
-    final String favTitle = divs[2].text.trim();
-    favList.add(Favcat(favId: favId, favTitle: favTitle));
   }
-
-  if (favList.map((fav) => fav.favId).toSet().length != 10) {
-    throw const FormatException('Favorite form missing from response');
+  if (categories.length != 10 ||
+      categories.map((category) => category.favId).toSet().length != 10) {
+    throw const FormatException('Incomplete favorite categories');
   }
-
   // The add form can preselect a category even when the gallery is not saved.
   final removeOption = document.querySelector(
     '#galpop input[name="favcat"][value="favdel"]',
@@ -46,17 +42,14 @@ FavAdd parserAddFavPage(String? response) {
   final action = submit?.attributes['value'] ?? submit?.text;
   if (removeOption == null &&
       action?.trim() == 'Add to Favorites') {
-    select = null;
+    selected = null;
   }
 
-  final textareaElm = document.querySelector('#galpop textarea');
-  final note = textareaElm?.text.trim();
-
   return FavAdd(
-    favcats: favList,
+    favcats: categories,
     usedNoteSlots: '1',
     maxNoteSlots: '100',
-    favNote: note,
-    selectFavcat: select,
+    favNote: root.querySelector('textarea')?.text,
+    selectFavcat: selected,
   );
 }

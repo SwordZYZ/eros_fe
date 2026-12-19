@@ -934,6 +934,56 @@ class L10n {
     );
   }
 
+  /// `The server rejected the favorites request.`
+  String get favorite_rejected {
+    return Intl.message(
+      'The server rejected the favorites request.',
+      name: 'favorite_rejected',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Sign in again to verify your favorites.`
+  String get favorite_authentication {
+    return Intl.message(
+      'Sign in again to verify your favorites.',
+      name: 'favorite_authentication',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `The account or site changed. Refresh to check your favorites.`
+  String get favorite_session_changed {
+    return Intl.message(
+      'The account or site changed. Refresh to check your favorites.',
+      name: 'favorite_session_changed',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `A favorites update is already in progress.`
+  String get favorite_busy {
+    return Intl.message(
+      'A favorites update is already in progress.',
+      name: 'favorite_busy',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Refresh failed. Please try again.`
+  String get gallery_refresh_failed {
+    return Intl.message(
+      'Refresh failed. Please try again.',
+      name: 'gallery_refresh_failed',
+      desc: '',
+      args: [],
+    );
+  }
+
   /// `Could not confirm the favorites update. Refresh and try again.`
   String get favorite_update_failed {
     return Intl.message(

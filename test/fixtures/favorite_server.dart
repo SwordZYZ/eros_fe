@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
+import 'package:eros_fe/network/app_dio/http_config.dart';
+
 import 'favorite_form.dart';
 
 enum FavoriteWrite { accept, reject, disconnect, httpError }
@@ -16,11 +19,45 @@ class FavoriteServer {
   final HttpServer _server;
   String get origin => 'http://127.0.0.1:${_server.port}';
 
+  DioHttpConfig get config => DioHttpConfig(
+    baseUrl: origin,
+    interceptors: [
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          if (request.uri.origin != origin) {
+            return handler.reject(
+              DioException.requestCancelled(
+                requestOptions: request,
+                reason: 'Loopback fixtures only',
+              ),
+            );
+          }
+          handler.next(request);
+        },
+      ),
+    ],
+  );
+
   String? category;
   String note = '';
   FavoriteWrite response = FavoriteWrite.accept;
   int reads = 0;
+  int staleDetails = 0;
+  bool unknownIcon = false;
+  String? detailBody;
+  String? popupCategory;
+  int? submitStatus;
+  String? submitLocation;
+  String? submitBody;
+  Future<void> Function(String)? beforeWriteResponse;
+  Future<void> Function()? beforePopup;
+  Future<void> Function()? beforeDetail;
+  final forms = <Map<String, List<String>>>[];
+  String formLocation = '/mytags';
+  final contentTypes = <String?>[];
+  int details = 0;
   final writes = <Map<String, String>>[];
+  bool disconnectAfterSave = false;
   bool showLoginPage = false;
   String? cover;
   List<Map<String, Object?>>? galleryMetadata;
@@ -38,20 +75,44 @@ class FavoriteServer {
         return;
       }
     }
+    if (request.method == 'POST' && request.uri.path != '/gallerypopups.php') {
+      contentTypes.add(request.headers.contentType?.mimeType);
+      final body = await utf8.decoder.bind(request).join();
+      forms.add(Uri.parse('?$body').queryParametersAll);
+      reply.statusCode =
+          request.uri.path == '/mytags' || request.uri.path.startsWith('/g/')
+          ? 302
+          : 403;
+      reply.headers.set('location', formLocation);
+      await reply.close();
+      return;
+    }
     final coverUrl = cover;
-    if (coverUrl != null && request.uri.path.startsWith('/g/')) {
-      final id = int.tryParse(category ?? '');
-      final favorite = id == null
+    if (request.uri.path.startsWith('/g/')) {
+      details++;
+      if (showLoginPage) {
+        reply.write('<form id="login"></form>');
+        await reply.close();
+        return;
+      }
+      final id = details <= staleDetails ? null : int.tryParse(category ?? '');
+      await beforeDetail?.call();
+      final favorite = unknownIcon
+          ? '<span id="fav"><div style="background-position:0px -7px;"></div></span><a id="favoritelink">Add to Favorites</a>'
+          : id == null
           ? '<span id="fav"></span><a id="favoritelink">Add to Favorites</a>'
           : '<span id="fav"><div style="background-position:0px -${2 + 19 * id}px;"></div></span>'
                 '<a id="favoritelink">Category $id</a>';
       reply.headers.contentType = ContentType.html;
-      reply.write('''
+      reply.write(
+        detailBody ??
+            '''
         <h1 id="gn">Favorite test gallery</h1>
         <div id="gd1"><div style="background-image: url($coverUrl)"></div></div>
         <div id="gdc"><div>misc</div></div>
         $favorite
-      ''');
+      ''',
+      );
       await reply.close();
       return;
     }
@@ -67,6 +128,15 @@ class FavoriteServer {
       final body = await utf8.decoder.bind(request).join();
       final form = Uri.splitQueryString(body);
       writes.add(form);
+      await beforeWriteResponse?.call(request.uri.queryParameters['gid']!);
+      if (submitStatus != null) {
+        reply.statusCode = submitStatus!;
+        if (submitLocation != null)
+          reply.headers.set('location', submitLocation!);
+        reply.write(submitBody ?? '');
+        await reply.close();
+        return;
+      }
       if (response == FavoriteWrite.disconnect) {
         (await reply.detachSocket(writeHeaders: false)).destroy();
         return;
@@ -80,16 +150,21 @@ class FavoriteServer {
           form['apply']?.isNotEmpty == true) {
         category = form['favcat'] == 'favdel' ? null : form['favcat'];
         note = form['favnote'] ?? '';
+        if (disconnectAfterSave) {
+          (await reply.detachSocket(writeHeaders: false)).destroy();
+          return;
+        }
       } else {
         reply.write('Favorites update refused');
       }
     } else {
       reads++;
+      await beforePopup?.call();
       reply.write(
         showLoginPage
             ? '<form>Log in</form>'
             : favoriteForm(
-                category: category,
+                category: popupCategory ?? category,
                 note: const HtmlEscape().convert(note),
               ),
       );

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:eros_fe/common/controller/gallerycache_controller.dart';
@@ -7,7 +8,6 @@ import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/main.dart' as app;
 import 'package:eros_fe/models/base/eh_models.dart';
-import 'package:eros_fe/network/app_dio/pdio.dart';
 import 'package:eros_fe/pages/controller/favorite_sel_controller.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_fav_controller.dart';
 import 'package:eros_fe/pages/gallery/controller/gallery_page_controller.dart';
@@ -40,7 +40,7 @@ void main() {
     final server = await FavoriteServer.start();
     addTearDown(server.close);
     final previousConfig = globalDioConfig;
-    globalDioConfig = DioHttpConfig(baseUrl: server.origin);
+    globalDioConfig = server.config;
     addTearDown(() => globalDioConfig = previousConfig);
     await app.main();
 
@@ -55,16 +55,29 @@ void main() {
     }
 
     await waitFor(find.byType(TabHomeLarge));
-    globalDioConfig = DioHttpConfig(baseUrl: server.origin);
+    globalDioConfig = server.config;
     final user = Get.find<UserController>();
     final previousUser = user.user;
     // A test-only identity for the loopback server. No login or profile write.
     user.user = previousUser.value
-        .copyWith(memberId: '123'.oN, passHash: 'fixture'.oN)
+        .copyWith(
+          memberId: '123'.oN,
+          passHash: '0123456789abcdef0123456789abcdef'.oN,
+        )
         .obs;
     addTearDown(() => user.user = previousUser);
     final settings = Get.find<EhSettingService>();
     final selector = Get.find<FavoriteSelectorController>();
+    final original = (
+      settings.isFavLongTap.value,
+      settings.isFavPicker.value,
+      settings.lastFavcat,
+    );
+    addTearDown(() {
+      settings.isFavLongTap.value = original.$1;
+      settings.isFavPicker.value = original.$2;
+      settings.lastFavcat = original.$3;
+    });
     final gallery = await _seedGallery();
     server.cover = gallery.imgUrl;
     GalleryItemController.bindToCard(gallery);
@@ -87,6 +100,11 @@ void main() {
     };
 
     final before = counts();
+    final card = Get.find<GalleryItemController>(tag: gallery.gid);
+    final cache = Get.find<GalleryCacheController>();
+    cache.setGalleryProviderCache(gallery.gid, gallery);
+    final staleRequest = selector.beginCategoryRequest();
+    final staleCategories = selector.favcatList.toList();
     final emptyHeart = find.descendant(
       of: button,
       matching: find.byWidgetPredicate(
@@ -101,7 +119,12 @@ void main() {
             widget is FaIcon && widget.icon == FontAwesomeIcons.solidHeart.data,
       ),
     );
-    final failureToast = find.text(L10n.current.favorite_update_failed);
+    final failureToast = find.byWidgetPredicate(
+      (widget) =>
+          widget is Text &&
+          (widget.data == L10n.current.favorite_update_failed ||
+              widget.data == L10n.current.favorite_rejected),
+    );
     Future<void> clearFailureToast() async {
       dismissAllToast();
       await tester.pumpAndSettle();
@@ -127,10 +150,17 @@ void main() {
     await waitFor(filledHeart);
     expect(controller.favcat, '0');
     expect(server.category, '0');
+    selector.applyCategoryResponse(staleRequest, staleCategories);
     expect(counts()['0'], (before['0'] ?? 0) + 1);
+    expect(counts()['a'], (before['a'] ?? 0) + 1);
+    expect(card.favCat, '0');
+    expect(cache.getGalleryProviderCache(gallery.gid)?.favcat, '0');
 
     settings.isFavPicker.value = true;
-    Future<void> chooseCategory() async {
+    Future<void> chooseCategory({bool edit = false}) async {
+      final release = Completer<void>();
+      if (edit) server.beforePopup = () => release.future;
+      final reads = server.reads;
       await waitFor(filledHeart.hitTestable());
       expect(controller.isLoading, isFalse);
       await tester.longPress(filledHeart);
@@ -139,6 +169,24 @@ void main() {
       final scroller = tester.widget<CupertinoPicker>(picker).scrollController!;
       scroller.jumpToItem(2);
       await tester.pump();
+      if (edit) {
+        final field = find.descendant(
+          of: find.byType(CupertinoAlertDialog),
+          matching: find.byType(CupertinoTextField),
+        );
+        final input = tester.widget<CupertinoTextField>(field);
+        input.controller!.text = 'edited';
+        input.onChanged!('edited');
+        input.controller!.clear();
+        input.onChanged!('');
+        release.complete();
+        server.beforePopup = null;
+      }
+      for (var i = 0; i < 40 && server.reads == reads; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(scroller.selectedItem, 2);
       final confirm = find.text(L10n.current.ok).hitTestable();
       await waitFor(confirm);
       await tester.tap(confirm);
@@ -155,10 +203,14 @@ void main() {
     await clearFailureToast();
 
     server.response = FavoriteWrite.accept;
-    await chooseCategory();
+    server.note = 'do not restore';
+    await chooseCategory(edit: true);
     await waitFor(filledHeart);
     expect(server.writes.last['favcat'], '2');
     expect(controller.favcat, '2');
+    expect(server.note, '');
+    expect(card.favCat, '2');
+    expect(settings.lastFavcat, '2');
     expect(server.category, '2');
     expect(counts()['0'], (afterAdd['0'] ?? 0) - 1);
     expect(counts()['2'], (afterAdd['2'] ?? 0) + 1);
@@ -195,13 +247,28 @@ void main() {
     await waitFor(emptyHeart);
     expect(server.category, isNull);
 
-    final writeCount = server.writes.length;
+    var writeCount = server.writes.length;
     await tester.tap(button);
     final local = find.text(L10n.current.local_favorite);
     await waitFor(local);
     await tester.tap(local.last);
     await waitFor(filledHeart);
     expect(controller.favcat, 'l');
+    expect(server.writes.length, writeCount);
+    expect(counts()['l'], (before['l'] ?? 0) + 1);
+    await tester.longPress(filledHeart);
+    await waitFor(category);
+    await tester.tap(category);
+    await waitFor(filledHeart);
+    expect(controller.favcat, '1');
+    expect(counts()['l'], (before['l'] ?? 0) + 1);
+    await tester.tap(button);
+    await waitFor(filledHeart);
+    expect(controller.favcat, 'l');
+    expect(card.favCat, 'l');
+    expect(server.category, isNull);
+    expect(server.writes.length, writeCount + 2);
+    writeCount = server.writes.length;
     await tester.tap(button);
     await waitFor(emptyHeart);
     expect(server.writes.length, writeCount);
@@ -214,13 +281,67 @@ void main() {
     await waitFor(filledHeart);
     expect(controller.favcat, '2');
     expect(settings.lastFavcat, '9');
+    expect(card.favCat, '2');
+    expect(cache.getGalleryProviderCache(gallery.gid)?.favcat, '2');
     server.category = null;
     await detail.handOnRefresh();
     await waitFor(emptyHeart);
     expect(controller.favcat, isEmpty);
+    expect(card.favCat, isEmpty);
+    expect(cache.getGalleryProviderCache(gallery.gid)?.favcat, isEmpty);
+    expect(counts()['a'], before['a']);
     expect(settings.lastFavcat, '9');
     expect(server.writes.length, writeCount);
     expect(tester.takeException(), isNull);
+
+    // Hold an empty detail response across a write from the other entry.
+    final releaseDetail = Completer<void>();
+    final started = Completer<void>();
+    server.beforeDetail = () {
+      server.beforeDetail = null;
+      started.complete();
+      return releaseDetail.future;
+    };
+    final pending = detail.handOnRefresh();
+    await started.future.timeout(const Duration(seconds: 5));
+    await controller.favController.addToLastFavcat(
+      gallery.gid!,
+      gallery.token!,
+      '3',
+    );
+    releaseDetail.complete();
+    await pending;
+    await waitFor(filledHeart);
+    expect(controller.favcat, '3');
+    expect(card.favCat, '3');
+    expect(cache.getGalleryProviderCache(gallery.gid)?.favcat, '3');
+    expect(
+      cache.getGalleryPageState(gallery.gid!)?.galleryProvider?.favcat,
+      '3',
+    );
+
+    // Unknown icons must not overwrite the verified category.
+    server.unknownIcon = true;
+    await detail.handOnRefresh();
+    expect(controller.favcat, '3');
+    expect(card.favCat, '3');
+    expect(cache.getGalleryProviderCache(gallery.gid)?.favcat, '3');
+    server.unknownIcon = false;
+
+    Get.back<void>(id: 2);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(button, findsNothing);
+    NavigatorUtil.goGalleryPage(galleryProvider: gallery);
+    await waitFor(filledHeart);
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(Get.find<GalleryFavController>(tag: gallery.gid).favcat, '3');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await waitFor(emptyHeart);
+    expect(server.category, isNull);
+    expect(server.writes.length, writeCount + 2);
+    expect(counts()['a'], before['a']);
 
     Get.back<void>(id: 2);
     await tester.pump();

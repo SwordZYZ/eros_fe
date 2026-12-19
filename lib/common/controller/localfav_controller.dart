@@ -19,6 +19,10 @@ class LocalFavController extends ProfileController {
       loacalFavs.insert(
         0,
         galleryProvider.copyWith(
+          // Online membership belongs to a session, not to the local record.
+          favcat: 'l'.oN,
+          favTitle: ''.oN,
+          localFav: true.oN,
           galleryImages: null,
           galleryComment: null,
         ),

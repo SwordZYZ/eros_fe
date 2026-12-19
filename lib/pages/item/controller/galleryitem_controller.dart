@@ -24,10 +24,17 @@ class GalleryItemController extends GetxController {
       final card = controller._card;
       if (identical(card.row, provider)) return;
       card.row = provider;
+      final version = card.favoriteVersion;
 
       void publish() {
         if (!identical(card.row, provider)) return;
-        card.provider.value = provider;
+        card.provider.value = version == card.favoriteVersion
+            ? provider
+            : provider.copyWith(
+                favTitle: card.provider.value.favTitle.oN,
+                favcat: card.provider.value.favcat.oN,
+                localFav: card.provider.value.localFav.oN,
+              );
         Get.find<GalleryItemController>(tag: tag)._applyRatingValues(provider);
       }
 
@@ -101,10 +108,12 @@ class GalleryItemController extends GetxController {
       .round();
 
   /// 设置收藏夹
-  void setFavTitleAndFavcat({String favTitle = '', String? favcat}) {
+  void setFavTitleAndFavcat({String favTitle = '', String? favcat, bool? local}) {
+    _card.favoriteVersion++;
     _card.provider.value = galleryProvider.copyWith(
       favTitle: favTitle.oN,
       favcat: (favcat ?? '').oN,
+      localFav: local?.oN,
     );
   }
 
@@ -153,7 +162,7 @@ class GalleryItemController extends GetxController {
   }
 
   set localFav(bool value) {
-    galleryProvider.copyWith(localFav: localFav.oN);
+    _card.provider.value = galleryProvider.copyWith(localFav: value.oN);
     update();
   }
 
@@ -209,8 +218,6 @@ class GalleryItemController extends GetxController {
                       if (value == null) {
                         return;
                       }
-                      setFavTitleAndFavcat(
-                          favTitle: value.favTitle, favcat: value.favId);
                       showToast('successfully add');
                     } catch (e, stack) {
                       _favDialogController.showUpdateFailure(e, stack);
@@ -234,7 +241,6 @@ class GalleryItemController extends GetxController {
                       _favDialogController.showUpdateFailure(e, stack);
                       return;
                     }
-                    setFavTitleAndFavcat(favTitle: '', favcat: '');
                     showToast('successfully deleted');
 
                     Get.back();
@@ -256,8 +262,6 @@ class GalleryItemController extends GetxController {
                           galleryProvider.gid!, galleryProvider.token!,
                           oriFavcat: galleryProvider.favcat!);
                       if (value != null) {
-                        setFavTitleAndFavcat(
-                            favTitle: value.favTitle, favcat: value.favId);
                         showToast('successfully changed');
                       }
                     } catch (e, stack) {
@@ -298,6 +302,7 @@ class GalleryItemController extends GetxController {
 class _GalleryCardData {
   _GalleryCardData(this.row) : provider = row.obs;
 
+  int favoriteVersion = 0;
   GalleryProvider row;
   final Rx<GalleryProvider> provider;
 }

@@ -133,6 +133,14 @@ class MessageLookup extends MessageLookupByLibrary {
       "导出应用数据到本地文件",
     ),
     "favcat": MessageLookupByLibrary.simpleMessage("收藏夹"),
+    "favorite_authentication": MessageLookupByLibrary.simpleMessage(
+      "登录已失效，请重新登录后核对收藏。",
+    ),
+    "favorite_busy": MessageLookupByLibrary.simpleMessage("这部画廊的收藏正在更新。"),
+    "favorite_rejected": MessageLookupByLibrary.simpleMessage("服务器拒绝了收藏请求。"),
+    "favorite_session_changed": MessageLookupByLibrary.simpleMessage(
+      "账号或站点已切换，请刷新核对收藏。",
+    ),
     "favorite_update_failed": MessageLookupByLibrary.simpleMessage(
       "未能确认收藏更新，请刷新后重试。",
     ),
@@ -156,6 +164,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "fullscreen": MessageLookupByLibrary.simpleMessage("全屏"),
     "galery_site": MessageLookupByLibrary.simpleMessage("画廊站点"),
     "gallery_comments": MessageLookupByLibrary.simpleMessage("画廊评论"),
+    "gallery_refresh_failed": MessageLookupByLibrary.simpleMessage("刷新失败，请重试。"),
     "global_setting": MessageLookupByLibrary.simpleMessage("全局设置"),
     "gray_black": MessageLookupByLibrary.simpleMessage("灰黑"),
     "group": MessageLookupByLibrary.simpleMessage("分组"),
