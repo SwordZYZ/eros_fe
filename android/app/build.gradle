@@ -2,8 +2,6 @@ plugins {
     id "com.android.application"
     id "kotlin-android"
     id "dev.flutter.flutter-gradle-plugin"
-    id 'com.google.gms.google-services'
-//    id 'com.google.firebase.crashlytics'
 }
 
 def localProperties = new Properties()
@@ -38,8 +36,8 @@ def _storeFile = file(System.getenv("KEYSTORE") ?: keystoreProperties.getPropert
 def _storePassword = System.getenv("KEYSTORE_PASSWORD") ?: keystoreProperties.getProperty("storePassword")
 
 android {
-    // ndkVersion "27.0.12077973"
-    compileSdkVersion 35
+    ndkVersion "28.2.13676358"
+    compileSdkVersion 36
     namespace 'com.honjow.fehviewer'
 
     sourceSets {
@@ -70,10 +68,13 @@ android {
     }
     signingConfigs {
         debug {
-            storeFile _storeFile
-            storePassword _storePassword
-            keyAlias _keyAlias
-            keyPassword _keyPassword
+            // Keep the SDK Debug key unless a dedicated upgrade-test key is supplied.
+            if (System.getenv("ANDROID_DEBUG_STORE")) {
+                storeFile file(System.getenv("ANDROID_DEBUG_STORE"))
+                storePassword System.getenv("ANDROID_DEBUG_STORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_DEBUG_ALIAS")
+                keyPassword System.getenv("ANDROID_DEBUG_PASSWORD")
+            }
             v1SigningEnabled true
             v2SigningEnabled true
         }
@@ -96,9 +97,6 @@ android {
             shrinkResources true
         }
         debug {
-            if (signingConfigs.debug.storePassword != null){
-                signingConfig signingConfigs.debug
-            }
             minifyEnabled true
             shrinkResources true
         }
