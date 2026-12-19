@@ -32,6 +32,10 @@ subprojects {
                 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
                     kotlinOptions {
                         jvmTarget = javaVersion.toString()
+                        // Remove once sentry_flutter stops pinning Kotlin 1.6 (unsupported by 2.2).
+                        if (project.name == 'sentry_flutter' && languageVersion == '1.6') {
+                            languageVersion = '1.8'
+                        }
                     }
                 }
             }
