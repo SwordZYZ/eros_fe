@@ -22,6 +22,7 @@ EMU = SDK / 'emulator/emulator'
 ADB = SDK / 'platform-tools/adb'
 BIN = ROOT / '.fvm/flutter_sdk/bin'
 PKG = SPEC['package']
+DEVICE_ACTIONS = ('start', 'install', 'smoke', 'reboot', 'stop')
 DEBUG_KEYS = ('ANDROID_DEBUG_STORE', 'ANDROID_DEBUG_ALIAS',
               'ANDROID_DEBUG_STORE_PASSWORD', 'ANDROID_DEBUG_PASSWORD')
 
@@ -200,6 +201,7 @@ class Device:
         self.port = port
         self.serial = f'emulator-{port}'
         self.folder = folder
+        self.session_id = None
         self.session = (task or folder) / 'debug/session.json'
 
     def adb(self, *args, **kwargs):
@@ -214,9 +216,64 @@ class Device:
         require(re.fullmatch(r'[0-9a-f-]{36}', boot), 'No emulator boot ID')
         return dict(avd=self.avd, serial=self.serial, boot=boot)
 
+    def save_session(self, data):
+        tmp = self.session.with_suffix('.tmp')
+        tmp.write_text(json.dumps(data))
+        tmp.replace(self.session)
+
+    def read_session(self):
+        require(self.session.is_file(), 'No matching session. Refusing to touch device.')
+        data = json.loads(self.session.read_text())
+        if 'id' in data:
+            require(re.fullmatch(r'\d{8}T\d{6}Z-[0-9a-f]{12}', data['id']), 'Invalid session ID')
+            self.session_id = data['id']
+        return data
+
     def verify(self):
-        require(self.session.is_file() and json.loads(self.session.read_text()) == self.identify(),
+        data = self.read_session()
+        require('pending' not in data, 'Reboot pending. Retry reboot to verify identity.')
+        require({k: v for k, v in data.items() if k != 'id'} == self.identify(),
                 'No matching session. Refusing to touch device.')
+        return data
+
+    def fingerprint(self):
+        path = self.adb('emu', 'avd', 'path').splitlines()
+        require(path and Path(path[0]).is_absolute(), 'Missing AVD path')
+        android_id = self.adb('shell', 'settings', 'get', 'secure', 'android_id')
+        require(re.fullmatch(r'[0-9a-f]{1,16}', android_id), 'Missing Android ID')
+        return hashlib.sha256((path[0] + '\n' + android_id).encode()).hexdigest()
+
+    def reboot(self):
+        data = self.read_session()
+        require(data.get('avd') == self.avd and data.get('serial') == self.serial,
+                'No matching session. Refusing to touch device.')
+        if 'pending' not in data:
+            self.verify()
+            fingerprint = self.fingerprint()
+            self.verify()
+            self.adb('reboot')
+            # Only an acknowledged reboot permits a boot ID transition.
+            data['pending'] = fingerprint
+            self.save_session(data)
+
+        for _ in range(120):
+            time.sleep(2)
+            try:
+                ready = self.adb('shell', 'getprop', 'sys.boot_completed', check=False, timeout=10)
+            except subprocess.TimeoutExpired:
+                continue
+            if ready != '1':
+                continue
+            current = self.identify()
+            if current['boot'] == data['boot']:
+                continue
+            require(self.fingerprint() == data['pending'] and self.identify() == current,
+                    'Device changed during reboot. Refusing to resume.')
+            del data['pending']
+            data.update(current)
+            self.save_session(data)
+            return
+        raise RuntimeError('Reboot timed out. Retry reboot to verify identity.')
 
     def start(self):
         require(not self.session.exists(), 'Session exists. Stop it before restarting.')
@@ -224,16 +281,18 @@ class Device:
         require(self.avd in run(EMU, '-list-avds').splitlines(), 'Dedicated AVD not found')
         env = {k: v for k, v in os.environ.items() if k not in DEBUG_KEYS and
                k.lower() not in ('http_proxy', 'https_proxy', 'all_proxy')}
-        with (self.folder / 'logs/emulator.log').open('wb') as log:
+        self.session_id = new_id()
+        path = self.folder / 'logs' / f'emulator-{self.session_id}.log'
+        with path.open('xb') as log:
             proc = subprocess.Popen([EMU, '-avd', self.avd, '-port', str(self.port), '-no-snapshot',
                                      '-no-window', '-no-audio', '-no-boot-anim', '-gpu', 'swiftshader'],
                                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                     start_new_session=True, env=env)
         try:
             for _ in range(120):
-                require(proc.poll() is None, 'Emulator exited. Check emulator.log')
+                require(proc.poll() is None, f'Emulator exited. Check {path}')
                 if self.adb('shell', 'getprop', 'sys.boot_completed', check=False, timeout=10) == '1':
-                    self.session.write_text(json.dumps(self.identify()))
+                    self.save_session(dict(self.identify(), id=self.session_id))
                     return
                 time.sleep(2)
             raise RuntimeError('Emulator boot timed out')
@@ -297,8 +356,7 @@ class Device:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['doctor', 'prepare', 'check', 'build', 'start', 'install',
-                                          'smoke', 'stop', 'report'])
+    parser.add_argument('action', choices=['doctor', 'prepare', 'check', 'build', *DEVICE_ACTIONS, 'report'])
     parser.add_argument('--task', default='android-dev')
     parser.add_argument('--avd', default='Eros-API35')
     parser.add_argument('--port', type=int, default=5576)
@@ -320,7 +378,7 @@ def main():
         if args.action in ('prepare', 'check'):
             logs = folder / 'logs' / (args.action + '-' + new_id())
             logs.mkdir()
-        if args.action in ('start', 'install', 'smoke', 'stop'):
+        if args.action in DEVICE_ACTIONS:
             shared = Path.home() / '.android/eros-locks'
             shared.mkdir(parents=True, exist_ok=True)
             device = Device(args.avd, args.port, folder, task=task)
@@ -344,8 +402,10 @@ def main():
             with history.open('a') as stream:
                 stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
                 target = ''
-                if args.action in ('start', 'install', 'smoke', 'stop'):
+                if args.action in DEVICE_ACTIONS:
                     target = f' {device.serial} API-{SPEC["emulatorApi"]}'
+                    if device.session_id:
+                        target += f' session={device.session_id}'
                 stream.write(f'{stamp} {folder.name} {args.action} {result}{target}\n')
         print(args.action, result)
 

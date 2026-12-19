@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import android_dev as dev
@@ -47,6 +47,117 @@ class AndroidChecks(unittest.TestCase):
         with patch.object(self.device, 'identify', return_value={'boot': 'new'}):
             with self.assertRaisesRegex(RuntimeError, 'No matching session'):
                 self.device.smoke()
+
+    def test_failed_starts_preserve_separate_logs(self):
+        self.device.session.unlink()
+        logs = self.folder / 'logs'
+        logs.mkdir()
+        legacy = logs / 'emulator.log'
+        legacy.write_text('original')
+
+        def fail(*args, stdout, **kwargs):
+            stdout.write(b'launch failure')
+            raise OSError('failed')
+
+        with patch.object(dev, 'run', side_effect=['', 'Eros-Test'] * 2), patch.object(
+            dev.subprocess, 'Popen', side_effect=fail
+        ):
+            for _ in range(2):
+                with self.assertRaises(OSError):
+                    self.device.start()
+        self.assertEqual(legacy.read_text(), 'original')
+        self.assertEqual([p.read_text() for p in logs.glob('emulator-*.log')], ['launch failure'] * 2)
+
+    def session(self, **extra):
+        data = dict(avd=self.device.avd, serial=self.device.serial, boot='old', **extra)
+        self.device.save_session(data)
+        return data
+
+    def test_unexpected_boot_blocks_stop_and_reboot(self):
+        old = self.session()
+        with patch.object(self.device, 'identify', return_value=dict(old, boot='other')), patch.object(
+            self.device, 'adb'
+        ) as adb:
+            for action in (self.device.stop, self.device.reboot):
+                with self.assertRaisesRegex(RuntimeError, 'No matching'):
+                    action()
+            adb.assert_not_called()
+        self.assertEqual(self.device.read_session(), old)
+
+    def test_failed_reboot_does_not_authorize_boot_change(self):
+        old = self.session()
+        with patch.object(self.device, 'identify', return_value=old), patch.object(
+            self.device, 'fingerprint', return_value='same'
+        ), patch.object(self.device, 'adb', side_effect=RuntimeError('offline')) as adb:
+            with self.assertRaisesRegex(RuntimeError, 'offline'):
+                self.device.reboot()
+            adb.assert_called_once_with('reboot')
+        self.assertEqual(self.device.read_session(), old)
+
+    def test_reboot_identity_requires_path_and_android_id(self):
+        with patch.object(self.device, 'adb', side_effect=[
+            '/tmp/a.avd', '1234', '/tmp/b.avd', '1234', '/tmp/a.avd', '5678', '/tmp/a.avd', 'null'
+        ]):
+            self.assertEqual(len({self.device.fingerprint() for _ in range(3)}), 3)
+            with self.assertRaisesRegex(RuntimeError, 'Missing Android ID'):
+                self.device.fingerprint()
+
+    @patch.object(dev.time, 'sleep')
+    def test_reboot_waits_for_new_boot_then_allows_stop(self, sleep):
+        old = self.session()
+        new = dict(old, boot='new')
+        with patch.object(self.device, 'identify', side_effect=[old, old, old, new, new, new]), patch.object(
+            self.device, 'fingerprint', return_value='same'
+        ), patch.object(self.device, 'adb', side_effect=['', 'offline', '1', '1', 'OK']) as adb, patch.object(
+            dev, 'run', return_value=''
+        ):
+            self.device.reboot()
+            self.assertEqual(self.device.read_session(), new)
+            self.device.stop()
+            self.assertFalse(self.device.session.exists())
+            self.assertEqual(adb.call_args_list.count(call('reboot')), 1)
+            adb.assert_called_with('emu', 'kill')
+
+    @patch.object(dev.time, 'sleep')
+    def test_timeout_retry_only_rechecks_identity(self, sleep):
+        old = self.session()
+        with patch.object(self.device, 'identify', return_value=old) as identify, patch.object(
+            self.device, 'fingerprint', return_value='same'
+        ), patch.object(self.device, 'adb', return_value='offline') as adb:
+            with self.assertRaisesRegex(RuntimeError, 'timed out'):
+                self.device.reboot()
+            self.assertEqual(self.device.read_session(), dict(old, pending='same'))
+            for action in (self.device.stop, self.device.smoke, self.device.install):
+                with self.assertRaisesRegex(RuntimeError, 'pending'):
+                    action()
+            identify.return_value = dict(old, boot='new')
+            adb.return_value = '1'
+            self.device.reboot()
+            self.assertEqual(adb.call_args_list.count(call('reboot')), 1)
+            self.assertEqual(self.device.read_session(), identify.return_value)
+
+    @patch.object(dev.time, 'sleep')
+    def test_replaced_emulator_cannot_resume_or_stop(self, sleep):
+        pending = self.session(pending='different')
+        for name, api, error in [('Other', '35', 'Wrong emulator'), ('Eros-Test', '34', 'Wrong API'),
+                                 ('Eros-Test', '35', 'Device changed')]:
+            with self.subTest(name=name, api=api), patch.object(self.device, 'adb', side_effect=[
+                '1', name, api, 'a' * 36, '/tmp/new.avd', '1234abcd'
+            ]) as adb:
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.device.reboot()
+                with self.assertRaisesRegex(RuntimeError, 'pending'):
+                    self.device.stop()
+                self.assertEqual(self.device.read_session(), pending)
+                self.assertNotIn(call('emu', 'kill'), adb.call_args_list)
+                self.assertNotIn(call('reboot'), adb.call_args_list)
+
+    def test_wrong_port_cannot_resume_pending_reboot(self):
+        self.session(pending='same')
+        other = dev.Device('Eros-Test', 5578, self.folder)
+        with patch.object(other, 'adb') as adb, self.assertRaisesRegex(RuntimeError, 'No matching'):
+            other.reboot()
+        adb.assert_not_called()
 
     def test_signing_mismatch_preserves_install(self):
         data = {'certificate': 'new', 'versionCode': 566}

@@ -29,6 +29,9 @@ scripts/android_dev.sh build
 scripts/android_dev.sh start
 scripts/android_dev.sh install
 scripts/android_dev.sh smoke
+# 需要验证系统重启时执行以下两行
+scripts/android_dev.sh reboot
+scripts/android_dev.sh smoke
 scripts/android_dev.sh stop
 scripts/android_dev.sh report
 ```
@@ -37,6 +40,12 @@ scripts/android_dev.sh report
 - `check` 包含准备和 Debug/Release 任务图检查。`build` 包含检查，正常构建 Debug APK 并验签。使用常规 Pub 与 Gradle 缓存，可用独立的 `GRADLE_USER_HOME` 隔离诊断缓存。首次构建可能较慢。保留原混淆和资源裁剪配置，AGP 对 debuggable 构建会禁用混淆与代码优化。
 - 安装只针对本次启动并核实名称、API 和启动标识的模拟器。覆盖前核对现有包签名和版本号，失败时不会卸载、降级或清空数据。冒烟检查冷启、前台 Activity、进程存活和崩溃记录。业务验收需另外执行，特别是 SAF 授权、文件身份、下载续传、ML Kit 与真实外置卡测试。
 - 独立任务在每条命令附加同一 `--task AC1-example`。同一 checkout 的 CLI 操作串行，设备操作跨 checkout 按 AVD 和端口互斥。不要同时用 Android Studio、裸 Gradle 或其他脚本修改同一设备或构建目录。宿主回归用 `.fvm/flutter_sdk/bin/flutter test --no-pub` 和 `python3 -B -m unittest discover -s scripts/tests -p test_android_dev.py -v`。
+
+## 受控重启
+
+用同一组 `--task`、`--avd` 和 `--port` 执行 `reboot`。脚本先核对当前会话，再向指定模拟器发送一次系统重启命令。等待系统就绪且 boot ID 变化后，复核名称、端口、API、AVD 路径和 Android ID 的组合摘要，再更新会话。随后可直接执行 `smoke` 或 `stop`。依赖端口转发的专项需另行确认转发是否仍然有效。
+
+重启命令成功返回后，会话进入待复核状态。若等待超时，再次执行 `reboot` 只继续复核。待复核期间禁止安装、冒烟和停机。设备不符时先排查端口和 AVD 归属。脚本不会接管外部重启的设备，也不会因身份不符自动停机。若命令中断且未写入待复核记录，按下文过期会话流程处理。
 
 ## 故障恢复和收尾
 
@@ -47,7 +56,7 @@ scripts/android_dev.sh report
 | 路径 | 内容 |
 | --- | --- |
 | `build/app-debug.apk` | 本次构建的 Debug 包 |
-| `logs/` | 准备、构建和模拟器原始日志 |
+| `logs/` | 准备、构建和模拟器原始日志。每次启动独立写入 `emulator-<会话编号>.log`，按步骤记录中的 `session=` 查找。系统重启沿用该会话 |
 | `evidence/apk.json` | 成功构建的编号、SHA-256、证书和源码信息 |
 | `evidence/steps.log` | 本次尝试的操作时间、编号和结果 |
 | `evidence/report-*.md` | 每次执行 `report` 生成的独立快照，命令输出完整路径 |
