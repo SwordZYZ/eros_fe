@@ -11,15 +11,43 @@ import 'package:eros_fe/common/controller/download_controller.dart'
     show DownloadController;
 import 'package:eros_fe/common/controller/download_state.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
-import 'package:eros_fe/component/quene_task/quene_task.dart' show TaskCancelToken;
+import 'package:eros_fe/component/quene_task/quene_task.dart'
+    show TaskCancelToken;
+import 'package:eros_fe/models/base/eh_models.dart' show GalleryImage;
 import 'package:eros_fe/store/db/entity/gallery_image_task.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get/get.dart';
+import 'package:get/get.dart' hide Response;
 
 class _Service extends Fake {
   final onStart = InternalFinalCallback<void>(callback: () {});
   final onDelete = InternalFinalCallback<void>(callback: () {});
+}
+
+class _Unavailable extends ImageDownloadProcessor {
+  _Unavailable(super.state, super.cache);
+  int attempts = 0;
+
+  @override
+  Future<GalleryImage?> checkAndGetImageList(
+    int gid,
+    int itemSer,
+    int fileCount,
+    int firstPageCount,
+    String? url, {
+    CancelToken? cancelToken,
+    Function? addAllImagesCallback,
+    Function? getImageObjCallback,
+  }) async {
+    attempts++;
+    await Future<void>.delayed(const Duration(milliseconds: 440));
+    final request = RequestOptions(path: '/page');
+    throw DioException.badResponse(
+      statusCode: 503,
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 503),
+    );
+  }
 }
 
 class _Settings extends _Service implements EhSettingService {}
@@ -107,6 +135,7 @@ void main() {
     late DownloadController controller;
     late DownloadState state;
     late _Tasks tasks;
+    late _Unavailable processor;
     setUp(() {
       Get.testMode = true;
       Get.put<EhSettingService>(_Settings());
@@ -115,7 +144,8 @@ void main() {
       state = controller.dState;
       tasks = _Tasks();
       controller.taskManager = tasks;
-      controller.imageProcessor = ImageDownloadProcessor(state, cache);
+      processor = _Unavailable(state, cache);
+      controller.imageProcessor = processor;
       controller.downloadMonitor = DownloadMonitor(state);
       controller.gallerySlotManager = GallerySlotManager(
         maxConcurrentGalleries: 1,
@@ -150,7 +180,7 @@ void main() {
       expect(state.imageSourceIds, {'10_2': 'source'});
     }
 
-    void drain() {
+    CancelToken startRun() {
       state.galleryTaskMap[1] = GalleryTask(
         gid: 1,
         title: 'test',
@@ -162,8 +192,57 @@ void main() {
       );
       final token = CancelToken();
       state.cancelTokenMap[1] = token;
-      controller.onImageRunDrained(1, token);
+      return token;
     }
+
+    void drain() {
+      controller.onImageRunDrained(1, startRun());
+    }
+
+    testWidgets('persistent 503 finishes four backoffs per round then pauses', (
+      tester,
+    ) async {
+      state.beginDownloadRound(1);
+      for (var round = 0; round <= 3; round++) {
+        final token = startRun();
+        controller.initDownloadStateChkTimer(1);
+        final work = controller
+            .downloadImageWithRetry(
+              galleryTask: state.galleryTaskMap[1]!,
+              itemSer: 2,
+              oriImageTask: null,
+              groupCount: 2,
+              maxCompleteSer: 1,
+              completed: {1},
+              downloadParentPath: '',
+              cancelToken: token,
+            )
+            .then((_) => controller.onImageRunDrained(1, token));
+        for (final seconds in [2, 4, 8, 16]) {
+          await tester.pump(const Duration(milliseconds: 440));
+          final before = processor.attempts;
+          await tester.pump(
+            Duration(seconds: seconds) - const Duration(milliseconds: 1),
+          );
+          expect(processor.attempts, before);
+          await tester.pump(const Duration(milliseconds: 1));
+          expect(processor.attempts, before + 1);
+        }
+        await tester.pump(const Duration(milliseconds: 440));
+        await work;
+        expect(tasks.pauses, hasLength(round));
+        await tester.pump(kQuickRestartDelay);
+        expect(tasks.pauses, hasLength(round + 1));
+      }
+      expect(processor.attempts, 20);
+      expect(tasks.pauses, [true, true, true, false]);
+      expect(tasks.resumes, hasLength(3));
+      expect(state.errInfoMap[1], '缺 1 张，自动重试已用完');
+      expect(state.quickRestartCounts[10], 3);
+      await controller.galleryTaskResume(1);
+      expect(state.quickRestartCounts[1], 0);
+      expect(state.errInfoMap.containsKey(1), isFalse);
+    });
 
     testWidgets(
       'three quick restarts then pause, even across automatic recovery',
@@ -181,13 +260,11 @@ void main() {
         state.noSpeed[1] = kRetryThresholdTime;
         controller.initDownloadStateChkTimer(1);
         await tester.pump(const Duration(seconds: kPeriodSeconds));
-        expect(tasks.resumes, hasLength(4));
+        expect(tasks.resumes, hasLength(3));
         expect(state.receivedBytes[1], 500);
         expect(state.imageSourceIds['1_2'], 'source');
-        drain();
-        await tester.pump(kQuickRestartDelay);
-        expect(tasks.pauses, [true, true, true, true, false]);
-        expect(tasks.resumes, hasLength(4));
+        expect(tasks.pauses, [true, true, true, false]);
+        expect(tasks.resumes, hasLength(3));
         expect(state.quickRestartCounts[1], 3);
         expect(state.errInfoMap[1], '缺 1 张，自动重试已用完');
         await controller.galleryTaskResume(1);
@@ -196,6 +273,22 @@ void main() {
         expect(state.quickRestartCounts[1], 1);
       },
     );
+
+    testWidgets('stall consumes the same budget as drained rounds', (
+      tester,
+    ) async {
+      state.beginDownloadRound(1);
+      startRun();
+      controller.initDownloadStateChkTimer(1);
+      await tester.pump(const Duration(seconds: 31));
+      expect(state.quickRestartCounts[1], 1);
+      for (var i = 0; i < 3; i++) {
+        drain();
+        await tester.pump(kQuickRestartDelay);
+      }
+      expect(tasks.pauses, [true, true, true, false]);
+      expect(tasks.resumes, hasLength(3));
+    });
 
     testWidgets('waiting for a shared slot does not trigger stall recovery', (
       tester,

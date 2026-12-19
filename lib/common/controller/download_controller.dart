@@ -557,10 +557,9 @@ class DownloadController extends GetxController {
             onRetryNeededCallback: (int gid) {
               logger.d('检测到下载停滞，正在重试 gid:$gid, 时间:${DateTime.now()}');
 
-              traceDownloadRetry('stall', dState.quickRestartCounts[gid]);
               final token = dState.cancelTokenMap[gid];
               if (token != null) {
-                _resumeAutomatically(gid, token);
+                _resumeAutomatically(gid, token, stalled: true);
               }
             },
           );
@@ -844,7 +843,7 @@ class DownloadController extends GetxController {
       pendingInRun++;
       dState.imageScheduler.schedule(cancelToken, () async {
         try {
-          await _downloadImageWithRetry(
+          await downloadImageWithRetry(
             galleryTask: galleryTask,
             itemSer: itemSer,
             oriImageTask: oriImageTask,
@@ -864,7 +863,8 @@ class DownloadController extends GetxController {
   }
 
   /// 下载单张图片，失败时就地重试并换源
-  Future<void> _downloadImageWithRetry({
+  @visibleForTesting
+  Future<void> downloadImageWithRetry({
     required GalleryTask galleryTask,
     required int itemSer,
     required GalleryImageTask? oriImageTask,
@@ -883,6 +883,8 @@ class DownloadController extends GetxController {
       if (cancelToken.isCancelled) {
         return;
       }
+      // 每次单图尝试都有自己的停滞窗口。退避结束后不要沿用上一请求的零速时间。
+      dState.noSpeed[galleryTask.gid] = 0;
       try {
         final GalleryImage? preImage =
             await imageProcessor.checkAndGetImageList(
@@ -960,6 +962,8 @@ class DownloadController extends GetxController {
           return;
         }
 
+        // 请求已返回，给退避或最后的缺页检查留出时间。实际速度仍只统计字节。
+        dState.noSpeed[galleryTask.gid] = 0;
         if (attempt >= kMaxImageRetries) {
           logger.e(
               '图片重试次数用尽: gid=${galleryTask.gid}, ser=$itemSer, attempts=${attempt + 1}, error=$e');
@@ -1015,37 +1019,40 @@ class DownloadController extends GetxController {
       if (cancelToken.isCancelled || dState.cancelTokenMap[gid] != cancelToken) {
         return;
       }
-      final task = dState.galleryTaskMap[gid];
-      if (task == null || task.status != TaskStatus.running.value) {
-        return;
-      }
-      final missing = task.fileCount - (task.completCount ?? 0);
-      if (missing <= 0) {
-        return;
-      }
-      if (!dState.tryQuickRestart(gid)) {
-        traceDownloadRetry('paused-at-limit', kMaxQuickRestarts);
-        // 换源也下不了的图片（常见于这些图片只存在于当前网络连不上的节点上，
-        // 换源只会在这几个节点之间来回切换），继续重试只会一直显示 0 速度。
-        // 暂停任务并显示缺页数，让出下载槽位，用户可稍后手动继续
-        logger.e('本轮结束仍缺 $missing 张，自动补下次数已用完，暂停任务: gid=$gid');
-        await galleryTaskPaused(gid);
-        if (dState.cancelTokenMap[gid] == cancelToken) {
-          _updateErrInfo(gid, '缺 $missing 张，自动重试已用完');
-        }
-        return;
-      }
-      logger.w(
-          '本轮结束仍缺 $missing 张，立即补下(${dState.quickRestartCounts[gid]}/$kMaxQuickRestarts): gid=$gid');
-      traceDownloadRetry('quick-restart', dState.quickRestartCounts[gid]);
       await _resumeAutomatically(gid, cancelToken);
     });
   }
 
-  Future<void> _resumeAutomatically(int gid, CancelToken token) async {
+  Future<void> _resumeAutomatically(int gid, CancelToken token,
+      {bool stalled = false}) async {
     if (dState.cancelTokenMap[gid] != token || token.isCancelled) {
       return;
     }
+    final task = dState.galleryTaskMap[gid];
+    if (task == null || task.status != TaskStatus.running.value) {
+      return;
+    }
+    final missing = task.fileCount - (task.completCount ?? 0);
+    if (missing <= 0) {
+      return;
+    }
+    // 停滞与缺页共用本轮预算。只有用户主动继续或重下才重新计数。
+    if (!dState.tryQuickRestart(gid)) {
+      traceDownloadRetry('paused-at-limit', kMaxQuickRestarts);
+      // 换源也下不了的图片（常见于这些图片只存在于当前网络连不上的节点上，
+      // 换源只会在这几个节点之间来回切换），继续重试只会一直显示 0 速度。
+      // 暂停任务并显示缺页数，让出下载槽位，用户可稍后手动继续
+      logger.e('本轮结束仍缺 $missing 张，自动补下次数已用完，暂停任务: gid=$gid');
+      await galleryTaskPaused(gid);
+      if (dState.cancelTokenMap[gid] == token) {
+        _updateErrInfo(gid, '缺 $missing 张，自动重试已用完');
+      }
+      return;
+    }
+    logger.w(
+        '仍缺 $missing 张，自动恢复(${dState.quickRestartCounts[gid]}/$kMaxQuickRestarts): gid=$gid');
+    traceDownloadRetry(
+        stalled ? 'stall' : 'quick-restart', dState.quickRestartCounts[gid]);
     await galleryTaskPaused(gid, silent: true);
     // 静默暂停会取消本轮请求。等待释放槽位期间，用户可能已删除或重启任务。
     if (dState.cancelTokenMap[gid] == token &&
