@@ -2,6 +2,8 @@
 
 在仓库根目录执行。入口为 [android_dev.sh](../scripts/android_dev.sh)，版本见 [.fvmrc](../.fvmrc) 和 [android_toolchain.json](../scripts/android_toolchain.json)。适用于 macOS/Linux、Bash、Python 3.9+ 和 Git。脚本不解密 Firebase 文件，不需要占位 JSON。ML Kit 继续使用独立原生依赖。
 
+日常验收从 [Android Skill](../.agents/skills/verify-eros-android/SKILL.md) 进入。[功能地图](../.agents/skills/verify-eros-android/features/README.md) 按用户行为选测试。会话取证和本地样本的参数分别见 `scripts/android_verify.py --help` 和 `scripts/gallery_fixture.py --help`。
+
 ## 首次准备
 
 1. 安装 FVM 与 JDK 17。执行 `fvm install 3.47.3`，再执行 `fvm use 3.47.3 --skip-pub-get`，核对 `.fvm/flutter_sdk`。选择 JDK 17 作为 `JAVA_HOME`，把其 bin 放在 PATH 首位。若 Flutter 使用其他 JDK，可用项目 Flutter 的 `config --jdk-dir` 指向它，该选项会影响当前用户的其他 Flutter 工程。
