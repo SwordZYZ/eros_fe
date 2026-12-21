@@ -2,19 +2,21 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:eros_fe/common/controller/mysql_controller.dart';
+import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/common/controller/webdav_controller.dart';
 import 'package:eros_fe/common/global.dart';
-import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/extension.dart';
-import 'package:eros_fe/network/request.dart' show favoriteSession, FavoriteSession;
 import 'package:eros_fe/models/base/eh_models.dart';
 import 'package:eros_fe/network/api.dart';
+import 'package:eros_fe/network/request.dart' show favoriteSession, FavoriteSession;
 import 'package:eros_fe/pages/image_view/common.dart';
 import 'package:eros_fe/utils/logger.dart';
 import 'package:get/get.dart';
 import 'package:throttling/throttling.dart';
 
 import '../../pages/gallery/controller/gallery_page_state.dart';
+import 'favorite_order.dart';
+import 'localfav_controller.dart';
 
 const _kMaxPageState = 60;
 
@@ -67,7 +69,7 @@ class GalleryCacheController extends GetxController {
   }
 
   FavoriteSession? _session;
-  final _favoriteVersions = <String, int>{};
+  final _order = FavoriteOrderClock();
 
   // Local rows persist only 'l'. Keep confirmed membership in this session,
   // independent of the lifetime of individual cards and detail routes.
@@ -76,14 +78,31 @@ class GalleryCacheController extends GetxController {
   GalleryProvider resolveFavorite(GalleryProvider row) {
     _checkSession();
     final state = _memberships[row.gid];
+    final local = row.gid != null && Get.isRegistered<LocalFavController>() &&
+        Get.find<LocalFavController>().containsGid(row.gid!);
     if (state == null) {
-      return row;
+      if (local) return LocalFavController.localRecord(row);
+      if (row.favcat != 'l' && row.localFav != true) return row;
+      return row.copyWith(favcat: ''.oN, favTitle: ''.oN, localFav: false.oN);
     }
     return row.copyWith(
-      favcat: state.category.oN,
-      favTitle: state.title.oN,
-      localFav: true.oN,
+      favcat: (state.category == 'l' && !local ? '' : state.category).oN,
+      favTitle: (state.category == 'l' && !local ? '' : state.title).oN,
+      localFav: local.oN,
     );
+  }
+
+  // Metadata, cached details and superseded reads may enrich other fields,
+  // but must not restore the membership captured when the request started.
+  GalleryProvider preserveFavorite(GalleryProvider data, GalleryProvider? current) {
+    final fallback = current == null || current.gid != data.gid
+        ? data
+        : data.copyWith(
+            favcat: current.favcat.oN,
+            favTitle: current.favTitle.oN,
+            localFav: current.localFav.oN,
+          );
+    return resolveFavorite(fallback);
   }
 
   void _checkSession() {
@@ -93,7 +112,7 @@ class GalleryCacheController extends GetxController {
     if (_session != null) {
       _galleryProviderCache.clear();
       pageStateList.clear();
-      _favoriteVersions.clear();
+      _order.clear();
       _memberships.clear();
     }
     _session = current;
@@ -101,17 +120,20 @@ class GalleryCacheController extends GetxController {
 
   int favoriteVersion(String gid) {
     _checkSession();
-    return _favoriteVersions[gid] ?? 0;
+    return _order.version(gid);
   }
 
-  void updateFavorite(String gid, String category, String title, bool local) {
+  int beginFavoriteRead() {
     _checkSession();
-    if (local) {
-      _memberships[gid] = (category: category, title: title);
-    } else {
-      _memberships.remove(gid);
-    }
-    _favoriteVersions[gid] = favoriteVersion(gid) + 1;
+    return _order.beginRead();
+  }
+
+  bool updateFavorite(String gid, String category, String title, bool local,
+      {int? read}) {
+    _checkSession();
+    if (!_order.accept(gid, read: read)) return false;
+    // An explicit empty category is a tombstone for stale list rows.
+    _memberships[gid] = (category: category, title: title);
     GalleryProvider? apply(GalleryProvider? item) => item?.copyWith(
         favcat: category.oN, favTitle: title.oN, localFav: local.oN);
     if (_galleryProviderCache.containsKey(gid)) {
@@ -120,6 +142,7 @@ class GalleryCacheController extends GetxController {
     for (final page in pageStateList.where((page) => page.gid == gid)) {
       page.galleryProvider = apply(page.galleryProvider);
     }
+    return true;
   }
 
   GalleryProvider? getGalleryProviderCache(String? gid) {

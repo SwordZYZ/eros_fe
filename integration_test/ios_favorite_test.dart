@@ -6,6 +6,8 @@ import 'package:eros_fe/common/controller/localfav_controller.dart';
 import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
+import 'package:eros_fe/const/const.dart' show EHConst;
+import 'package:eros_fe/const/theme_colors.dart';
 import 'package:eros_fe/generated/l10n.dart';
 import 'package:eros_fe/main.dart' as app;
 import 'package:eros_fe/models/base/eh_models.dart';
@@ -16,6 +18,13 @@ import 'package:eros_fe/pages/gallery/controller/gallery_page_state.dart';
 import 'package:eros_fe/pages/gallery/gallery_repository.dart';
 import 'package:eros_fe/pages/gallery/view/gallery_favcat.dart';
 import 'package:eros_fe/pages/item/controller/galleryitem_controller.dart';
+import 'package:eros_fe/pages/item/gallery_item.dart' show GalleryItemWidget;
+import 'package:eros_fe/pages/item/gallery_item_flow.dart' show GalleryItemFlow;
+import 'package:eros_fe/pages/item/gallery_item_flow_large.dart' show GalleryItemFlowLarge;
+import 'package:eros_fe/pages/item/gallery_item_grid.dart' show GalleryItemGrid;
+import 'package:eros_fe/pages/item/gallery_item_simple.dart' show GalleryItemSimpleWidget;
+import 'package:eros_fe/pages/tab/controller/search_page_controller.dart';
+import 'package:eros_fe/pages/tab/controller/favorite/favorite_sublist_controller.dart';
 import 'package:eros_fe/pages/tab/view/home_page_large.dart';
 import 'package:eros_fe/route/navigator_util.dart';
 import 'package:eros_fe/widget/image/eh_cached_network_image.dart';
@@ -292,12 +301,160 @@ void main() {
     expect(card.favCat, 'l');
     expect(server.category, isNull);
     expect(server.writes.length, writeCount + 2);
+    // Website changes must win before any detail refresh.
+    server.listGid = gallery.gid;
+    final online = FavoriteSubListController()..favcat = 'a';
+    final legacy = gallery.copyWith(favcat: '8'.oN, localFav: false.oN);
+    final cold = GalleryCacheController();
+    expect(cold.resolveFavorite(legacy).favcat, 'l');
+    expect(cold.resolveFavorite(legacy).localFav, isTrue);
+    final search = SearchPageController()
+      ..searchType = SearchType.favorite
+      ..searchText = 'Test';
+    final layouts = <Widget>[
+      GalleryItemWidget(tabTag: 'normal', galleryProvider: gallery),
+      GalleryItemSimpleWidget(tabTag: 'simple', galleryProvider: gallery),
+      GalleryItemGrid(tabTag: 'grid', galleryProvider: gallery),
+      GalleryItemFlow(tabTag: 'flow', galleryProvider: gallery),
+      GalleryItemFlowLarge(tabTag: 'large', galleryProvider: gallery),
+    ];
+    // Match the real grid constraints and keep the five cards separate.
+    final overlay = OverlayEntry(
+      builder: (_) => IgnorePointer(
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SizedBox(
+              width: 950,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 400,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [layouts[0], layouts[1]],
+                    ),
+                  ),
+                  SizedBox(
+                    width: EHConst.gridMaxCrossAxisExtent,
+                    child: AspectRatio(
+                      aspectRatio: EHConst.gridChildAspectRatio,
+                      child: layouts[2],
+                    ),
+                  ),
+                  SizedBox(width: 200, child: layouts[3]),
+                  SizedBox(width: 200, child: layouts[4]),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Overlay.of(tester.element(button), rootOverlay: true).insert(overlay);
+    addTearDown(() {
+      if (overlay.mounted) overlay.remove();
+    });
+    Future<void> checkHearts(String? id) async {
+      await tester.pump(const Duration(milliseconds: 150));
+      for (final layout in layouts) {
+        final hearts = find.descendant(of: find.byWidget(layout),
+          matching: find.byWidgetPredicate((w) =>
+              w is FaIcon && w.icon == FontAwesomeIcons.solidHeart.data));
+        expect(hearts, id == null ? findsNothing : findsOneWidget,
+            reason: '${layout.runtimeType} category $id');
+        if (id != null) {
+          expect(tester.widget<FaIcon>(hearts).color, ThemeColors.favColor[id]);
+        }
+      }
+      expect(tester.takeException(), isNull);
+      debugPrint('FR1 five layouts category=$id PASS');
+    }
+    await checkHearts('l');
+    final lastCategory = settings.lastFavcat;
+    card.onLongPress();
+    await waitFor(remove);
+    await tester.pump(const Duration(milliseconds: 500));
+    for (final (id, load) in <(String, Future<GalleryList?> Function())>[
+      ('2', () => online.fetchData()),
+      ('1', () => search.fetchData(refresh: true)),
+      ('2', () => online.fetchData(refresh: true)),
+      ('1', online.fetchMoreData),
+      ('2', online.fetchPrevData),
+      ('1', () => online.fetchDataFrom(page: 1)),
+    ]) {
+      server.category = id;
+      final response = await load();
+      final fresh = response!.gallerys!.single;
+      expect(fresh.favcat, id);
+      await checkHearts(id);
+      GalleryItemController.bindToCard(fresh);
+      expect(card.favCat, id);
+      GalleryItemController.bindToCard(localRow.clone());
+      expect(card.favCat, id);
+      expect(controller.favcat, id);
+      expect(counts()['a'], 10);
+      expect(settings.lastFavcat, lastCategory);
+      expect(server.writes.length, writeCount + 2);
+    }
+    for (final newerFirst in [false, true]) {
+      final other = FavoriteSubListController()..favcat = 'a';
+      final a = Completer<GalleryList>(), b = Completer<GalleryList>();
+      final older = online.fetchFavoritePage(online.cancelToken, () => a.future);
+      final newer = other.fetchFavoritePage(other.cancelToken, () => b.future);
+      GalleryList row(String id) => GalleryList(gallerys: [
+        gallery.copyWith(favcat: id.oN, favTitle: ''.oN),
+      ]);
+      if (newerFirst) {
+        b.complete(row('1'));
+        await newer;
+      }
+      a.complete(row('2'));
+      await older;
+      if (!newerFirst) {
+        b.complete(row('1'));
+        await newer;
+      }
+      expect(card.favCat, '1');
+      expect(card.galleryProvider.favTitle, 'Category 1');
+      expect(controller.favcat, '1');
+    }
+    debugPrint('FR1 search, pages, legacy, ordered reads and title PASS');
+    // The menu was opened for local removal. Its target changed in flight.
+    await tester.tap(remove.last);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(server.writes.length, writeCount + 2);
+    expect(counts()['l'], (before['l'] ?? 0) + 1);
+    expect(card.favCat, '1');
+    card.onLongPress();
+    await waitFor(remove);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(remove.last);
+    for (var i = 0; i < 50 && controller.favcat != 'l'; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(server.writes.length, writeCount + 3);
+    expect(server.writes.last['favcat'], 'favdel');
+    expect(card.favCat, 'l');
+    expect(counts()['a'], 9);
+    expect(counts()['l'], (before['l'] ?? 0) + 1);
+    server.listGid = null;
     writeCount = server.writes.length;
     await tester.tap(button);
     await waitFor(emptyHeart);
     expect(server.writes.length, writeCount);
     expect(tester.takeException(), isNull);
 
+    GalleryItemController.bindToCard(localRow.clone());
+    expect(card.isFav, isFalse);
+    await checkHearts(null);
+    overlay.remove();
+    await tester.pump();
+    debugPrint('FR1 menu and deletion PASS');
+    expect(card.favCat, isEmpty);
     final detail = Get.find<GalleryPageController>(tag: gallery.gid);
     settings.lastFavcat = '9';
     Future<void> expectTotals(int two, int one) async {

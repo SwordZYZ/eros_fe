@@ -134,7 +134,7 @@ class SearchPageController extends DefaultTabViewController {
   final _quickSearchOpen = false.obs;
   bool get isQuickSearchOpen => _quickSearchOpen.value;
 
-  final QuickSearchController quickSearchController = Get.find();
+  QuickSearchController get quickSearchController => Get.find();
   final LocaleService localeService = Get.find();
 
   bool get isTagTranslat => ehSettingService.isTagTranslate;

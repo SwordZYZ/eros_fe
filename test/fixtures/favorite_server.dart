@@ -38,6 +38,7 @@ class FavoriteServer {
     ],
   );
 
+  String? listGid;
   bool failCounts = false;
   String? category;
   String note = '';
@@ -101,6 +102,19 @@ class FavoriteServer {
         reply.write('<div><div>$count</div><div></div><div>Category $i</div></div>');
       }
       reply.write('</div></div>');
+      final gid = listGid;
+      if (gid != null && category != null) {
+        reply.write('''
+<table><tbody><tr>
+  <td class="gl1c glcat"><div>Manga</div></td>
+  <td class="gl2c"> <div><div><img style="height:120px;width:80px"></div></div><div><div id="posted_$gid" title="Category $category">2026-11-20 00:00</div><div class="ir" style="0px 0px"><div></div><div><div></div><div>4 pages</div></div></div></div><div><div></div><div class="ir"></div></div></td>
+  <td class="gl3c glname">
+    <a href="https://fixture.invalid/g/$gid/favoritefixture/"><div class="glink">Test gallery</div></a>
+  </td>
+<td class="gl4c glhide"><div>Test</div><div>99 pages</div></td>
+</tr></tbody></table>
+''');
+      }
       await reply.close();
       return;
     }

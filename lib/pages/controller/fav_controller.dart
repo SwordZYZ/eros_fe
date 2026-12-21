@@ -35,8 +35,8 @@ class FavController extends GetxController {
     return () => _listeners.remove(listener);
   }
 
-  void syncRefresh(String gid, String previous, String category, String title) {
-    publish(gid, category, title);
+  void syncRefresh(String gid, String previous, String category, String title, int read) {
+    publish(gid, category, title, read: read);
     // A list response may already include this external change.
     if (previous != category &&
         (isNetworkFavoriteCategory(previous) || isNetworkFavoriteCategory(category))) {
@@ -44,19 +44,25 @@ class FavController extends GetxController {
     }
   }
 
-  void publish(String gid, String category, String title) {
-    final local = _localFavController.loacalFavs.any((item) => item.gid == gid);
+  void publish(String gid, String category, String title, {int? read}) {
+    if (isNetworkFavoriteCategory(category) && title.trim().isEmpty) {
+      title = _favoriteSelectorController.favcatList
+          .firstWhereOrNull((item) => item.favId == category)?.favTitle ?? category;
+    }
+    final local = _localFavController.containsGid(gid);
     if (!isNetworkFavoriteCategory(category)) {
       category = local ? 'l' : '';
       title = local ? L10n.current.local_favorite : '';
     }
     if (Get.isRegistered<GalleryCacheController>()) {
-      Get.find<GalleryCacheController>().updateFavorite(
+      final accepted = Get.find<GalleryCacheController>().updateFavorite(
         gid,
         category,
         title,
         local,
+        read: read,
       );
+      if (!accepted) return;
     }
     if (Get.isRegistered<GalleryItemController>(tag: gid)) {
       Get.find<GalleryItemController>(

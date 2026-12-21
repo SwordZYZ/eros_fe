@@ -25,17 +25,20 @@ class GalleryItemFlow extends StatelessWidget {
 
   Widget _buildFavcatIcon() {
     return Obx(() {
-      // logger.d('${_galleryProviderController.isFav}');
-      return Container(
-        child: galleryProviderController.isFav
-            ? Container(
-                child: FaIcon(FontAwesomeIcons.solidHeart,
-                  size: 12,
-                  color: ThemeColors.favColor[
-                      galleryProviderController.galleryProvider.favcat],
-                ),
-              )
-            : Container(),
+      final category = galleryProviderController.favCat;
+      if (category.isEmpty) {
+        return const SizedBox.shrink();
+      }
+      return DecoratedBox(
+        decoration: const BoxDecoration(
+          color: Color(0x66000000),
+          shape: BoxShape.circle,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: FaIcon(FontAwesomeIcons.solidHeart,
+              size: 12, color: ThemeColors.favColor[category]),
+        ),
       );
     });
   }
@@ -103,7 +106,13 @@ class GalleryItemFlow extends StatelessWidget {
                     height: galleryProvider.imgWidth != null
                         ? _getHeight()?.toDouble()
                         : null,
-                    child: CoverImg(imgUrl: galleryProvider.imgUrl!),
+                    child: Stack(
+                      fit: StackFit.passthrough,
+                      children: [
+                        CoverImg(imgUrl: galleryProvider.imgUrl!),
+                        Positioned(right: 4, bottom: 4, child: _buildFavcatIcon()),
+                      ],
+                    ),
                   ),
                 ),
               ),

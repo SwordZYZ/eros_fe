@@ -11,8 +11,10 @@ import 'package:eros_fe/route/right_pane_navigator.dart';
 import 'package:eros_fe/component/exception/error.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/network/api.dart';
+import 'package:eros_fe/network/app_dio/http_transformer.dart' show cachedFavoriteResponse;
 import 'package:eros_fe/network/app_dio/pdio.dart';
 import 'package:eros_fe/network/request.dart';
+import 'package:eros_fe/pages/controller/fav_controller.dart';
 import 'package:eros_fe/pages/gallery/gallery_repository.dart';
 import 'package:eros_fe/pages/gallery/view/const.dart';
 import 'package:flutter/cupertino.dart';
@@ -94,8 +96,9 @@ class GalleryPageController extends GetxController
       )) {
         gState = GalleryPageState();
         gState.fromUrl = true;
-        gState.galleryProvider =
-            GalleryProvider(url: galleryRepository.url, gid: gid, token: token);
+        gState.galleryProvider = _galleryCacheController.resolveFavorite(
+          GalleryProvider(url: galleryRepository.url, gid: gid, token: token),
+        );
       }
     } else {
       if (!_loadDataFromCache(
@@ -166,19 +169,19 @@ class GalleryPageController extends GetxController
   Future<GalleryProvider?> _fetchData({bool refresh = false}) async {
     try {
       final session = favoriteSession();
-      final version = _galleryCacheController.favoriteVersion(gState.gid);
-      final favoriteAtStart = (
-        gState.galleryProvider?.favcat,
-        gState.galleryProvider?.favTitle,
-      );
+      final read = _galleryCacheController.beginFavoriteRead();
       gState.hideNavigationBtn = true;
 
       if (gState.galleryProvider != null &&
           (gState.galleryProvider?.filecount == null ||
               (gState.galleryProvider?.filecount?.isEmpty ?? true))) {
-        gState.galleryProvider = await fetchGalleryMetadata(
+        final metadata = await fetchGalleryMetadata(
             gState.galleryProvider!,
             refresh: refresh);
+        checkFavoriteSession(session);
+        gState.galleryProvider = _galleryCacheController.preserveFavorite(
+          metadata, gState.galleryProvider,
+        );
 
         logger.t('fetch end postTime ${gState.galleryProvider?.postTime}');
       }
@@ -223,26 +226,26 @@ class GalleryPageController extends GetxController
             ? Get.find<GalleryFavController>(tag: galleryTag)
             : null;
         final favoriteChanged =
-            version != _galleryCacheController.favoriteVersion(gState.gid) ||
-            favoriteAtStart != (current?.favcat, current?.favTitle);
+            _galleryCacheController.favoriteVersion(gState.gid) > read ||
+            (!refresh && providerCache != null) ||
+            cachedFavoriteResponse[fetchedGalleryProvider] == true;
         final merged = current?.copyWithAll(fetchedGalleryProvider);
         if (fetchedGalleryProvider.favcat == null || favoriteChanged || (favorite?.isLoading ?? false)) {
-          gState.galleryProvider = merged?.copyWith(
-            favcat: current?.favcat.oN,
-            favTitle: current?.favTitle.oN,
+          gState.galleryProvider = _galleryCacheController.preserveFavorite(
+            merged ?? fetchedGalleryProvider, current,
           );
         } else {
           gState.galleryProvider = merged;
           final category = fetchedGalleryProvider.favcat!;
+          final title = fetchedGalleryProvider.favTitle ?? '';
           if (refresh && favorite != null) {
-            favorite.favController.syncRefresh(gState.gid, favorite.favcat,
-                category, fetchedGalleryProvider.favTitle ?? '');
-          } else if (favorite != null && _localFav) {
-            favorite.favController.publish(
-              gState.gid, category, fetchedGalleryProvider.favTitle ?? '',
-            );
-          } else {
-            favorite?.setFav(category, fetchedGalleryProvider.favTitle ?? '');
+            favorite.favController.syncRefresh(
+                gState.gid, favorite.favcat, category, title, read);
+          } else if (Get.isRegistered<FavController>()) {
+            Get.find<FavController>().publish(gState.gid, category, title, read: read);
+            if (merged != null) {
+              gState.galleryProvider = _galleryCacheController.resolveFavorite(merged);
+            }
           }
         }
         _galleryCacheController.setGalleryProviderCache(
@@ -328,6 +331,10 @@ class GalleryPageController extends GetxController
       gState = routeScoped
           ? GalleryPageState.copyForRoute(stateFromCache, repository)
           : stateFromCache;
+      final cached = gState.galleryProvider;
+      if (cached != null) {
+        gState.galleryProvider = _galleryCacheController.resolveFavorite(cached);
+      }
       isStateFromCacheChange?.call(true);
       change(gState.galleryProvider, status: RxStatus.success());
       _analytics(gState.galleryProvider);

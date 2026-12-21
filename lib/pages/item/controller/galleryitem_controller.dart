@@ -7,6 +7,8 @@ import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/component/setting_base.dart';
 import 'package:eros_fe/index.dart';
+import 'package:eros_fe/network/favorite_mutation.dart';
+import 'package:eros_fe/network/request.dart' show favoriteSession;
 import 'package:eros_fe/pages/controller/fav_controller.dart';
 import 'package:eros_fe/pages/item/item_base.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
@@ -71,8 +73,12 @@ class GalleryItemController extends GetxController {
   final _GalleryCardData _card;
   GalleryProvider get galleryProvider => _card.provider.value;
 
-  bool get isFav => galleryProvider.favTitle?.isNotEmpty ?? false;
-  String get favCat => galleryProvider.favcat ?? '';
+  bool get isFav => favCat.isNotEmpty;
+  String get favCat {
+    final category = galleryProvider.favcat ?? '';
+    if (isNetworkFavoriteCategory(category)) return category;
+    return localFav ? 'l' : '';
+  }
 
   final _rating = 0.0.obs;
   double get rating => _rating.value;
@@ -194,6 +200,18 @@ class GalleryItemController extends GetxController {
         curTab == EHRoutes.history;
     logger.d('isHistoryItem $isHistoryItem');
 
+    final target = (galleryProvider.gid, galleryProvider.token, favCat);
+    final session = favoriteSession();
+    bool stillCurrent() {
+      if (!isClosed && session == favoriteSession() &&
+          target == (galleryProvider.gid, galleryProvider.token, favCat)) {
+        return true;
+      }
+      Get.back();
+      showToast(L10n.current.favorite_update_failed);
+      return false;
+    }
+
     await showCupertinoModalPopup<void>(
         context: context,
         builder: (BuildContext context) {
@@ -205,10 +223,10 @@ class GalleryItemController extends GetxController {
                 },
                 child: Text(L10n.of(context).cancel)),
             actions: <Widget>[
-              if (galleryProvider.favcat == null ||
-                  (galleryProvider.favcat?.isEmpty ?? false))
+              if (target.$3.isEmpty)
                 CupertinoActionSheetAction(
                   onPressed: () async {
+                    if (!stillCurrent()) return;
                     if (galleryProvider.gid == null ||
                         galleryProvider.token == null) {
                       return;
@@ -228,17 +246,17 @@ class GalleryItemController extends GetxController {
                   },
                   child: Text(L10n.of(context).add_to_favorites),
                 ),
-              if (galleryProvider.favcat != null &&
-                  (galleryProvider.favcat?.isNotEmpty ?? false))
+              if (target.$3.isNotEmpty)
                 CupertinoActionSheetAction(
                   onPressed: () async {
+                    if (!stillCurrent()) return;
                     if (galleryProvider.gid == null ||
                         galleryProvider.token == null) {
                       return;
                     }
 
                     try {
-                      await _favDialogController.delFav(galleryProvider.favcat!,
+                      await _favDialogController.delFav(target.$3,
                           galleryProvider.gid!, galleryProvider.token!);
                     } catch (e, stack) {
                       _favDialogController.showUpdateFailure(e, stack);
@@ -250,10 +268,10 @@ class GalleryItemController extends GetxController {
                   },
                   child: Text(L10n.of(context).remove_from_favorites),
                 ),
-              if (galleryProvider.favcat != null &&
-                  (galleryProvider.favcat?.isNotEmpty ?? false))
+              if (target.$3.isNotEmpty)
                 CupertinoActionSheetAction(
                   onPressed: () async {
+                    if (!stillCurrent()) return;
                     if (galleryProvider.gid == null ||
                         galleryProvider.token == null) {
                       return;
@@ -263,7 +281,7 @@ class GalleryItemController extends GetxController {
                     try {
                       final value = await _favDialogController.addFav(
                           galleryProvider.gid!, galleryProvider.token!,
-                          oriFavcat: galleryProvider.favcat!);
+                          oriFavcat: target.$3);
                       if (value != null) {
                         showToast('successfully changed');
                       }

@@ -82,7 +82,7 @@ class GalleryItemSimpleWidget extends StatelessWidget {
                       // 占位
                       const Spacer(),
                       // 收藏图标
-                      _buildFavcatIcon(),
+                      Obx(_buildFavcatIcon),
                       // 图片数量
                       _buildFileCountWidget(),
                     ],
@@ -246,8 +246,7 @@ class GalleryItemSimpleWidget extends StatelessWidget {
 
   Widget _buildFavcatIcon() {
     return Container(
-      child: galleryProviderController.galleryProvider.favTitle?.isNotEmpty ??
-              false
+      child: galleryProviderController.isFav
           ? Container(
               padding: const EdgeInsets.only(bottom: 2.5, right: 8),
               child: FaIcon(FontAwesomeIcons.solidHeart,

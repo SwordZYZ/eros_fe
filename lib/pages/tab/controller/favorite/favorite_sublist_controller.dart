@@ -6,7 +6,6 @@ import 'package:eros_fe/common/controller/localfav_controller.dart';
 import 'package:eros_fe/index.dart';
 import 'package:eros_fe/network/api.dart';
 import 'package:eros_fe/network/request.dart';
-import 'package:eros_fe/pages/controller/favorite_sel_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabview_controller.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
@@ -91,13 +90,6 @@ class FavoriteSubListController extends TabViewController {
     }
   }
 
-  FavoriteSelectorController? get _favoriteSelectorController {
-    if (Get.isRegistered<FavoriteSelectorController>()) {
-      return Get.find<FavoriteSelectorController>();
-    }
-    return null;
-  }
-
   @override
   Future<GalleryList?> fetchData({bool refresh = false}) async {
     final setup = super.fetchData();
@@ -106,21 +98,10 @@ class FavoriteSubListController extends TabViewController {
     if (!ownsResultRequest(token)) return null;
     if (favcat != 'l') {
       // 网络收藏夹
-      final selector = _favoriteSelectorController;
-      final categoryRequest = selector?.beginCategoryRequest();
-      final result = await requestFavoriteResults(favcat, refresh, token);
-
-      logger.t(
-        'favcat $favcat, result prev:${result?.prevPage} next:${result?.nextPage}, max:${result?.maxPage}',
+      return fetchFavoritePage(
+        token,
+        () => requestFavoriteResults(favcat, refresh, token),
       );
-
-      if (!ownsResultRequest(token)) return null;
-      final categories = result?.favList;
-      if (selector != null && categoryRequest != null && categories != null) {
-        selector.applyCategoryResponse(categoryRequest, categories);
-      }
-
-      return result;
     } else {
       // 本地收藏夹
       logger.t('本地收藏');
@@ -143,7 +124,10 @@ class FavoriteSubListController extends TabViewController {
 
   @override
   Future<GalleryList?> fetchMoreData() async {
-    await super.fetchMoreData();
+    final setup = super.fetchMoreData();
+    final token = cancelToken;
+    await setup;
+    if (!ownsResultRequest(token)) return null;
     final fetchConfig = FetchParams(
       pageType: PageType.next,
       gid: nextPage > -1 ? (state?.lastOrNull?.gid ?? '') : nextGid,
@@ -153,12 +137,15 @@ class FavoriteSubListController extends TabViewController {
       page: nextPage,
     );
     FetchListClient fetchListClient = getFetchListClient(fetchConfig);
-    return await fetchListClient.fetch();
+    return fetchFavoritePage(token, fetchListClient.fetch);
   }
 
   @override
   Future<GalleryList?> fetchPrevData() async {
-    await super.fetchPrevData();
+    final setup = super.fetchPrevData();
+    final token = cancelToken;
+    await setup;
+    if (!ownsResultRequest(token)) return null;
     final fetchConfig = FetchParams(
       pageType: PageType.prev,
       gid: prevGid,
@@ -168,7 +155,7 @@ class FavoriteSubListController extends TabViewController {
       page: prevPage,
     );
     FetchListClient fetchListClient = getFetchListClient(fetchConfig);
-    return await fetchListClient.fetch();
+    return fetchFavoritePage(token, fetchListClient.fetch);
   }
 
   @override
@@ -179,7 +166,10 @@ class FavoriteSubListController extends TabViewController {
     String? seek,
     int? page,
   }) async {
-    await super.fetchDataFrom();
+    final setup = super.fetchDataFrom();
+    final token = cancelToken;
+    await setup;
+    if (!ownsResultRequest(token)) return null;
     final fetchConfig = FetchParams(
       pageType: pageType,
       gid: gid,
@@ -191,7 +181,7 @@ class FavoriteSubListController extends TabViewController {
       page: page,
     );
     FetchListClient fetchListClient = getFetchListClient(fetchConfig);
-    return await fetchListClient.fetch();
+    return fetchFavoritePage(token, fetchListClient.fetch);
   }
 
   FetchListClient getFetchListClient(FetchParams fetchParams) {

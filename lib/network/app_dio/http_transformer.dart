@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:dio_cache_interceptor/dio_cache_interceptor.dart' show CacheResponse;
 import 'package:enum_to_string/enum_to_string.dart';
 import 'package:eros_fe/common/parser/eh_parser.dart';
 import 'package:eros_fe/component/exception/error.dart';
@@ -90,6 +91,9 @@ class GalleryListHttpTransformer extends HttpTransformer {
 }
 
 /// 画廊列表解析 - 收藏夹页
+// Transport provenance belongs to this response, never to persisted rows.
+final cachedFavoriteResponse = Expando<bool>();
+
 class FavoriteListHttpTransformer extends HttpTransformer {
   factory FavoriteListHttpTransformer() => _instance;
   FavoriteListHttpTransformer._internal();
@@ -132,6 +136,8 @@ class FavoriteListHttpTransformer extends HttpTransformer {
       // 查询和写入simpletag的翻译
       final _listWithTagTranslate = await _list.qrySimpleTagTranslate;
 
+      cachedFavoriteResponse[_listWithTagTranslate] =
+          response.extra[CacheResponse.fromNetwork] == false;
       return DioHttpResponse<GalleryList>.success(_listWithTagTranslate);
     }
   }
@@ -149,6 +155,8 @@ class GalleryHttpTransformer extends HttpTransformer {
       Response<dynamic> response) async {
     final html = response.data as String;
     final GalleryProvider provider = await parseGalleryDetail(html);
+    cachedFavoriteResponse[provider] =
+        response.extra[CacheResponse.fromNetwork] == false;
     return DioHttpResponse<GalleryProvider>.success(provider);
   }
 }

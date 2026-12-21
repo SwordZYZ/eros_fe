@@ -1,10 +1,15 @@
-import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
+import 'package:eros_fe/common/controller/gallerycache_controller.dart';
 import 'package:eros_fe/common/controller/tag_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
 import 'package:eros_fe/common/service/theme_service.dart';
 import 'package:eros_fe/index.dart';
+import 'package:eros_fe/network/app_dio/http_transformer.dart' show cachedFavoriteResponse;
 import 'package:eros_fe/network/app_dio/pdio.dart';
+import 'package:eros_fe/network/favorite_mutation.dart';
+import 'package:eros_fe/network/request.dart' show favoriteSession;
+import 'package:eros_fe/pages/controller/fav_controller.dart';
+import 'package:eros_fe/pages/controller/favorite_sel_controller.dart';
 import 'package:eros_fe/pages/tab/controller/tabhome_controller.dart';
 import 'package:eros_fe/pages/tab/fetch_list.dart';
 import 'package:eros_fe/utils/app_cupertino_localizations_delegate.dart';
@@ -76,6 +81,45 @@ abstract class TabViewController extends GetxController {
   bool ownsResultRequest(CancelToken? token) =>
       !isClosed && identical(cancelToken, token) &&
       !(token?.isCancelled ?? false);
+
+  Future<GalleryList?> fetchFavoritePage(
+    CancelToken? token,
+    Future<GalleryList?> Function() fetch,
+  ) async {
+    if (!Get.isRegistered<GalleryCacheController>() ||
+        !Get.isRegistered<FavController>()) {
+      return fetch();
+    }
+    final session = favoriteSession();
+    final version = _paginationVersion;
+    final loading = pageState;
+    final cache = Get.find<GalleryCacheController>();
+    final read = cache.beginFavoriteRead();
+    final selector = Get.find<FavoriteSelectorController>();
+    final counts = selector.beginCategoryRequest();
+    final result = await fetch();
+    if (!ownsResultRequest(token) || session != favoriteSession() ||
+        version != _paginationVersion || pageState != loading) {
+      return null;
+    }
+    if (result == null || cachedFavoriteResponse[result] == true) {
+      return result;
+    }
+    // Count snapshots and per-gallery membership have independent ordering.
+    final categories = result.favList;
+    if (categories != null && categories.isNotEmpty) {
+      selector.applyCategoryResponse(counts, categories);
+    }
+    final favorites = Get.find<FavController>();
+    for (final row in result.gallerys ?? const <GalleryProvider>[]) {
+      final gid = row.gid;
+      final category = row.favcat ?? '';
+      if (gid != null && gid.isNotEmpty && isNetworkFavoriteCategory(category)) {
+        favorites.publish(gid, category, row.favTitle ?? '', read: read);
+      }
+    }
+    return result;
+  }
 
   bool canLoadMore = false;
 

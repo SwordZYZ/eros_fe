@@ -75,6 +75,13 @@ class DefaultTabViewController extends TabViewController {
     await refreshInitialResults(token);
   }
 
+  Future<GalleryList?> _fetchPage(FetchListClient client) {
+    if (client.fetchParams.galleryListType == GalleryListType.favorite) {
+      return fetchFavoritePage(client.fetchParams.cancelToken, client.fetch);
+    }
+    return client.fetch();
+  }
+
   FetchListClient getFetchListClient(FetchParams fetchParams) {
     return DefaultFetchListClient(fetchParams: fetchParams);
   }
@@ -97,7 +104,7 @@ class DefaultTabViewController extends TabViewController {
 
     try {
       FetchListClient fetchListClient = getFetchListClient(fetchConfig);
-      final GalleryList? rult = await fetchListClient.fetch();
+      final GalleryList? rult = await _fetchPage(fetchListClient);
 
       if (!ownsResultRequest(token)) {
         return null;
@@ -165,7 +172,7 @@ class DefaultTabViewController extends TabViewController {
     );
 
     FetchListClient fetchListClient = getFetchListClient(fetchConfig);
-    return await fetchListClient.fetch();
+    return await _fetchPage(fetchListClient);
   }
 
   @override
@@ -184,7 +191,7 @@ class DefaultTabViewController extends TabViewController {
       page: prevPage,
     );
     FetchListClient fetchListClient = getFetchListClient(fetchConfig);
-    return await fetchListClient.fetch();
+    return await _fetchPage(fetchListClient);
   }
 
   @override
@@ -217,7 +224,7 @@ class DefaultTabViewController extends TabViewController {
     );
 
     FetchListClient fetchListClient = getFetchListClient(fetchConfig);
-    final result = await fetchListClient.fetch();
+    final result = await _fetchPage(fetchListClient);
     return result;
   }
 

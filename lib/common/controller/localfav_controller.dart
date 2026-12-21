@@ -9,6 +9,14 @@ import 'base_controller.dart';
 class LocalFavController extends ProfileController {
   RxList<GalleryProvider> loacalFavs = <GalleryProvider>[].obs;
 
+  static GalleryProvider localRecord(GalleryProvider row) => row.copyWith(
+    favcat: 'l'.oN,
+    favTitle: ''.oN,
+    localFav: true.oN,
+  );
+
+  bool containsGid(String gid) => loacalFavs.any((item) => item.gid == gid);
+
   void addLocalFav(GalleryProvider? galleryProvider) {
     if (galleryProvider == null) {
       return;
@@ -46,7 +54,10 @@ class LocalFavController extends ProfileController {
   @override
   void onInit() {
     super.onInit();
-    loacalFavs(Global.profile.localFav.gallerys);
+    loacalFavs([
+      for (final row in Global.profile.localFav.gallerys ?? const <GalleryProvider>[])
+        localRecord(row),
+    ]);
     everProfile<List<GalleryProvider>>(
       loacalFavs,
       (List<GalleryProvider> value) {

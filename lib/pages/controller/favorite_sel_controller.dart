@@ -72,7 +72,11 @@ class FavoriteSelectorController extends GetxController
   }
 
   void applyCategoryResponse(int request, List<Favcat> categories) {
-    if (isClosed || _categorySession != favoriteSession() || request <= _appliedCategoryRequest) return;
+    if (isClosed ||
+        _categorySession != favoriteSession() ||
+        request <= _appliedCategoryRequest) {
+      return;
+    }
     if (categories.isNotEmpty) {
       _appliedCategoryRequest = request;
     }
