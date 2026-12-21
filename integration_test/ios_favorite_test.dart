@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:eros_fe/common/controller/gallerycache_controller.dart';
+import 'package:eros_fe/common/controller/localfav_controller.dart';
 import 'package:eros_fe/common/controller/user_controller.dart';
 import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
@@ -100,7 +101,7 @@ void main() {
     };
 
     final before = counts();
-    final card = Get.find<GalleryItemController>(tag: gallery.gid);
+    var card = Get.find<GalleryItemController>(tag: gallery.gid);
     final cache = Get.find<GalleryCacheController>();
     cache.setGalleryProviderCache(gallery.gid, gallery);
     final staleRequest = selector.beginCategoryRequest();
@@ -262,8 +263,31 @@ void main() {
     await waitFor(filledHeart);
     expect(controller.favcat, '1');
     expect(counts()['l'], (before['l'] ?? 0) + 1);
-    await tester.tap(button);
+    final localRow = Get.find<LocalFavController>().loacalFavs.firstWhere(
+      (row) => row.gid == gallery.gid,
+    );
+    expect(localRow.favcat, 'l');
+    GalleryItemController.bindToCard(localRow);
+    expect(card.favCat, '1');
+    expect(card.galleryProvider.localFav, isTrue);
+    await Get.delete<GalleryItemController>(tag: gallery.gid, force: true);
+    GalleryItemController.bindToCard(localRow.clone());
+    card = Get.find<GalleryItemController>(tag: gallery.gid);
+    expect(card.favCat, '1');
+    card.onLongPress();
+    final remove = find.text(L10n.current.remove_from_favorites);
+    await waitFor(remove);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(remove.last);
+    for (var i = 0; i < 50 && controller.favcat != 'l'; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pump(const Duration(milliseconds: 500));
     await waitFor(filledHeart);
+    expect(server.writes.last['favcat'], 'favdel');
+    expect(counts()['l'], (before['l'] ?? 0) + 1);
+    expect(counts()['a'], before['a']);
+    GalleryItemController.bindToCard(gallery);
     expect(controller.favcat, 'l');
     expect(card.favCat, 'l');
     expect(server.category, isNull);
@@ -276,21 +300,50 @@ void main() {
 
     final detail = Get.find<GalleryPageController>(tag: gallery.gid);
     settings.lastFavcat = '9';
+    Future<void> expectTotals(int two, int one) async {
+      for (var i = 0; i < 50 && (counts()['2'] != two || counts()['1'] != one); i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(counts()['2'], two);
+      expect(counts()['1'], one);
+      expect(counts()['a'], two + one);
+      expect(settings.lastFavcat, '9');
+    }
+
     server.category = '2';
+    await selector.refreshCounts();
+    await expectTotals(10, 0);
     await detail.handOnRefresh();
+    await expectTotals(10, 0);
     await waitFor(filledHeart);
     expect(controller.favcat, '2');
     expect(settings.lastFavcat, '9');
     expect(card.favCat, '2');
     expect(cache.getGalleryProviderCache(gallery.gid)?.favcat, '2');
+    server.failCounts = true;
+    await selector.refreshCounts();
+    await expectTotals(10, 0);
+    server.failCounts = false;
+    final pendingCounts = selector.beginCategoryRequest();
+    final oldCounts = selector.favcatList.toList();
+    server.category = '1';
+    await detail.handOnRefresh();
+    await expectTotals(9, 1);
+    selector.applyCategoryResponse(pendingCounts, oldCounts);
+    await expectTotals(9, 1);
+    expect(card.favCat, '1');
+    server.category = '2';
+    await detail.handOnRefresh();
+    await expectTotals(10, 0);
     server.category = null;
+    await selector.refreshCounts();
+    await expectTotals(9, 0);
     await detail.handOnRefresh();
     await waitFor(emptyHeart);
     expect(controller.favcat, isEmpty);
     expect(card.favCat, isEmpty);
     expect(cache.getGalleryProviderCache(gallery.gid)?.favcat, isEmpty);
-    expect(counts()['a'], before['a']);
-    expect(settings.lastFavcat, '9');
+    await expectTotals(9, 0);
     expect(server.writes.length, writeCount);
     expect(tester.takeException(), isNull);
 
@@ -341,7 +394,7 @@ void main() {
     await waitFor(emptyHeart);
     expect(server.category, isNull);
     expect(server.writes.length, writeCount + 2);
-    expect(counts()['a'], before['a']);
+    expect(counts()['a'], 9);
 
     Get.back<void>(id: 2);
     await tester.pump();

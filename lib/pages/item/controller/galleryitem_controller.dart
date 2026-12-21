@@ -19,6 +19,9 @@ class GalleryItemController extends GetxController {
 
   static void bindToCard(GalleryProvider provider) {
     final tag = provider.gid;
+    GalleryProvider resolved() => Get.isRegistered<GalleryCacheController>()
+        ? Get.find<GalleryCacheController>().resolveFavorite(provider)
+        : provider;
     if (Get.isRegistered<GalleryItemController>(tag: tag)) {
       final controller = Get.find<GalleryItemController>(tag: tag);
       final card = controller._card;
@@ -29,7 +32,7 @@ class GalleryItemController extends GetxController {
       void publish() {
         if (!identical(card.row, provider)) return;
         card.provider.value = version == card.favoriteVersion
-            ? provider
+            ? resolved()
             : provider.copyWith(
                 favTitle: card.provider.value.favTitle.oN,
                 favcat: card.provider.value.favcat.oN,
@@ -51,7 +54,7 @@ class GalleryItemController extends GetxController {
 
     // A right-pane route can dispose the instance while the left card is
     // still mounted. Keep its latest data with the factory that recreates it.
-    final card = _GalleryCardData(provider);
+    final card = _GalleryCardData(provider, resolved());
     Get.lazyPut<GalleryItemController>(
       () => GalleryItemController._(card),
       tag: tag,
@@ -300,7 +303,7 @@ class GalleryItemController extends GetxController {
 }
 
 class _GalleryCardData {
-  _GalleryCardData(this.row) : provider = row.obs;
+  _GalleryCardData(this.row, GalleryProvider initial) : provider = initial.obs;
 
   int favoriteVersion = 0;
   GalleryProvider row;

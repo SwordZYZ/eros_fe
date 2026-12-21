@@ -104,7 +104,8 @@ class GalleryPageController extends GetxController
         isStateFromCacheChange: (val) => isStateFromCache = val,
       )) {
         gState = GalleryPageState();
-        gState.galleryProvider = galleryRepository.item!;
+        gState.galleryProvider =
+            _galleryCacheController.resolveFavorite(galleryRepository.item!);
       }
     }
 
@@ -236,6 +237,10 @@ class GalleryPageController extends GetxController
           if (refresh && favorite != null) {
             favorite.favController.syncRefresh(gState.gid, favorite.favcat,
                 category, fetchedGalleryProvider.favTitle ?? '');
+          } else if (favorite != null && _localFav) {
+            favorite.favController.publish(
+              gState.gid, category, fetchedGalleryProvider.favTitle ?? '',
+            );
           } else {
             favorite?.setFav(category, fetchedGalleryProvider.favTitle ?? '');
           }

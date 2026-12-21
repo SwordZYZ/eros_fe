@@ -79,6 +79,17 @@ class FavoriteSelectorController extends GetxController
     addAllFavList(categories);
   }
 
+  Future<void> refreshCounts() async {
+    final request = beginCategoryRequest();
+    try {
+      final categories = await _fetchFavCatList();
+      applyCategoryResponse(request, categories);
+    } catch (_) {
+      // Preserve the last snapshot. A detail response cannot tell us totals.
+      logger.w('Could not refresh favorite counts');
+    }
+  }
+
   void moveFavorite(String previous, String next) {
     if (previous == next) return;
     if (previous != 'l' && previous.isNotEmpty) decrease(previous);

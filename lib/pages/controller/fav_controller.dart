@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:eros_fe/common/controller/gallerycache_controller.dart';
 import 'package:eros_fe/common/controller/localfav_controller.dart';
 import 'package:eros_fe/common/service/ehsetting_service.dart';
@@ -34,8 +36,12 @@ class FavController extends GetxController {
   }
 
   void syncRefresh(String gid, String previous, String category, String title) {
-    _favoriteSelectorController.moveFavorite(previous, category);
     publish(gid, category, title);
+    // A list response may already include this external change.
+    if (previous != category &&
+        (isNetworkFavoriteCategory(previous) || isNetworkFavoriteCategory(category))) {
+      unawaited(_favoriteSelectorController.refreshCounts());
+    }
   }
 
   void publish(String gid, String category, String title) {

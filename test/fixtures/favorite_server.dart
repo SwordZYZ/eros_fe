@@ -38,6 +38,7 @@ class FavoriteServer {
     ],
   );
 
+  bool failCounts = false;
   String? category;
   String note = '';
   FavoriteWrite response = FavoriteWrite.accept;
@@ -84,6 +85,22 @@ class FavoriteServer {
           ? 302
           : 403;
       reply.headers.set('location', formLocation);
+      await reply.close();
+      return;
+    }
+    if (request.uri.path == '/favorites.php') {
+      if (failCounts) {
+        reply.statusCode = 503;
+        await reply.close();
+        return;
+      }
+      reply.headers.contentType = ContentType.html;
+      reply.write('<div class="ido"><div class="nosel">');
+      for (var i = 0; i < 10; i++) {
+        final count = (i == 2 ? 9 : 0) + (category == '$i' ? 1 : 0);
+        reply.write('<div><div>$count</div><div></div><div>Category $i</div></div>');
+      }
+      reply.write('</div></div>');
       await reply.close();
       return;
     }

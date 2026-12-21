@@ -69,6 +69,23 @@ class GalleryCacheController extends GetxController {
   FavoriteSession? _session;
   final _favoriteVersions = <String, int>{};
 
+  // Local rows persist only 'l'. Keep confirmed membership in this session,
+  // independent of the lifetime of individual cards and detail routes.
+  final _memberships = <String, ({String category, String title})>{};
+
+  GalleryProvider resolveFavorite(GalleryProvider row) {
+    _checkSession();
+    final state = _memberships[row.gid];
+    if (state == null) {
+      return row;
+    }
+    return row.copyWith(
+      favcat: state.category.oN,
+      favTitle: state.title.oN,
+      localFav: true.oN,
+    );
+  }
+
   void _checkSession() {
     if (!Get.isRegistered<UserController>()) return;
     final current = favoriteSession();
@@ -77,6 +94,7 @@ class GalleryCacheController extends GetxController {
       _galleryProviderCache.clear();
       pageStateList.clear();
       _favoriteVersions.clear();
+      _memberships.clear();
     }
     _session = current;
   }
@@ -88,6 +106,11 @@ class GalleryCacheController extends GetxController {
 
   void updateFavorite(String gid, String category, String title, bool local) {
     _checkSession();
+    if (local) {
+      _memberships[gid] = (category: category, title: title);
+    } else {
+      _memberships.remove(gid);
+    }
     _favoriteVersions[gid] = favoriteVersion(gid) + 1;
     GalleryProvider? apply(GalleryProvider? item) => item?.copyWith(
         favcat: category.oN, favTitle: title.oN, localFav: local.oN);
