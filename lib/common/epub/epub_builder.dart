@@ -1,56 +1,51 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
-import 'package:collection/collection.dart';
 import 'package:eros_fe/component/exception/error.dart';
-import 'package:eros_fe/extension.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
 import 'package:eros_fe/utils/logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:image/image.dart' as pimage;
 import 'package:jinja/jinja.dart';
+import 'package:mime/mime.dart';
 import 'package:palette_generator/palette_generator.dart';
 import 'package:path/path.dart' as path;
-import 'package:shared_storage/shared_storage.dart' as ss;
 
-import '../global.dart';
-
-void compactZip(String outputPath, String inputDirPath) {
-  loggerTime.d('start compactZip');
-  final encoder = ZipFileEncoder();
-  encoder.create(outputPath);
-  encoder.addDirectory(Directory(inputDirPath), includeDirName: false);
-  encoder.close();
-  loggerTime.d('end compactZip');
-}
-
-void isolateCompactDirToZip(List<String> para) {
-  final outputPath = para[0];
-  final inputDirPath = para[1];
-  final encoder = ZipFileEncoder();
-  encoder.create(outputPath);
-  encoder.addDirectory(Directory(inputDirPath), includeDirName: false);
-  encoder.close();
-}
-
-Future<String> buildEpub(GalleryTask task, {String? tempPath}) async {
-  final _tempPath =
-      tempPath ?? path.join(Global.extStoreTempPath, 'export_epub_temp');
-
-  Directory _tempDir = Directory(_tempPath);
-  if (_tempDir.existsSync()) {
-    _tempDir.deleteSync(recursive: true);
+Future<void> compactEpub((String, String) input) async {
+  final (output, directory) = input;
+  final encoder = ZipFileEncoder()..create(output);
+  try {
+    // EPUB readers identify the file by its first, uncompressed entry.
+    await encoder.addFile(
+      File(path.join(directory, 'mimetype')),
+      'mimetype',
+      ZipFileEncoder.STORE,
+    );
+    for (final entity in Directory(
+      directory,
+    ).listSync(recursive: true, followLinks: false)) {
+      if (entity is File && path.basename(entity.path) != 'mimetype') {
+        final relative = path.relative(entity.path, from: directory);
+        await encoder.addFile(entity, path.posix.joinAll(path.split(relative)));
+      }
+    }
+  } finally {
+    await encoder.close();
   }
-  _tempDir.createSync(recursive: true);
+}
 
-  final metaPath = path.join(_tempPath, 'META-INF');
+Future<void> buildEpub(
+  GalleryTask task,
+  List<String> pages,
+  String tempPath,
+) async {
+  final metaPath = path.join(tempPath, 'META-INF');
   _createDir(metaPath);
 
   // OEBPS 目录创建
-  final oebpsPath = path.join(_tempPath, 'OEBPS');
+  final oebpsPath = path.join(tempPath, 'OEBPS');
   _createDir(oebpsPath);
 
   final contentPath = path.join(oebpsPath, 'content');
@@ -60,102 +55,49 @@ Future<String> buildEpub(GalleryTask task, {String? tempPath}) async {
   _createDir(resourcesPath);
 
   // mimetype
-  final fileMimetype = File(path.join(_tempPath, 'mimetype'));
-  fileMimetype.writeAsStringSync('application/epub+zip\n');
+  final fileMimetype = File(path.join(tempPath, 'mimetype'));
+  fileMimetype.writeAsStringSync('application/epub+zip');
 
   // css 创建
-  final cssText = await rootBundle
-      .loadString('assets/templates/epub/OEBPS/content/resources/index_0.css');
+  final cssText = await rootBundle.loadString(
+    'assets/templates/epub/OEBPS/content/resources/index_0.css',
+  );
   final fileCss = File(path.join(resourcesPath, 'index_0.css'));
   fileCss.writeAsStringSync(cssText);
 
   // container
-  final containerText = await rootBundle
-      .loadString('assets/templates/epub/META-INF/container.xml');
+  final containerText = await rootBundle.loadString(
+    'assets/templates/epub/META-INF/container.xml',
+  );
   final fileContainer = File(path.join(metaPath, 'container.xml'));
   fileContainer.writeAsStringSync(containerText);
 
-  late final Uint8List imageData;
-  late final String coverName;
-  late final String filePath;
-  late final List<Map<String, String>> fileNameList;
-
-  // 画廊图片
-  if (task.realDirPath?.isContentUri ?? false) {
-    const columns = <ss.DocumentFileColumn>[
-      ss.DocumentFileColumn.displayName,
-      ss.DocumentFileColumn.id,
-    ];
-
-    final Stream<ss.DocumentFile> onFileLoaded =
-        ss.listFiles(Uri.parse(task.realDirPath!), columns: columns);
-
-    final List<ss.DocumentFile> fileList = (await onFileLoaded.toList())
-        .whereNot((e) => e.name?.startsWith('.') ?? false)
-        .toList()
-      ..sort((a, b) => a.name!.compareTo(b.name!));
-    imageData = (await fileList.first.getContent())!;
-    coverName = '#cover${path.extension(fileList.first.name!)}';
-    filePath = fileList.first.name!.toLowerCase();
-
-    logger.t('fileList: ${fileList.map((e) => e.name).toList()}');
-
-    // 模板数据
-    fileNameList = fileList
-        .map(
-          (e) => {
-            'withoutExtension': path.basenameWithoutExtension(e.name!),
-            'name': path.basename(e.name!),
-            'extension': path.extension(e.name!) == '.jpg'
-                ? 'jpeg'
-                : path.extension(e.name!).split('.').last.toLowerCase(),
-          },
-        )
-        .toList()
-      ..sort((a, b) => a['name']!.compareTo(b['name']!));
-
-    // 图片复制到 resourcesPath
-    for (final domFile in fileList) {
-      final _file =
-          File(path.join(resourcesPath, path.basename(domFile.name!)));
-      final _fileData = await domFile.getContent();
-      if (_fileData != null) {
-        _file.writeAsBytesSync(_fileData);
-      }
+  final imageData = await File(pages.first).readAsBytes();
+  const coverName = 'cover.jpg';
+  final fileNameList = <Map<String, String>>[];
+  for (final file in pages) {
+    final stem = (fileNameList.length + 1).toString().padLeft(4, '0');
+    final header = await File(
+      file,
+    ).openRead(0, 32).expand((chunk) => chunk).toList();
+    final mime = lookupMimeType(file, headerBytes: header);
+    final ext = switch (mime) {
+      'image/jpeg' => '.jpg',
+      'image/png' => '.png',
+      'image/gif' => '.gif',
+      'image/webp' => '.webp',
+      _ => path.extension(file).toLowerCase(),
+    };
+    if (!RegExp(r'^\.[a-z0-9]+$').hasMatch(ext)) {
+      throw const FormatException('Invalid image extension');
     }
-  } else {
-    final _galleryDir = Directory(task.realDirPath!);
-    final List<File> fileList = _galleryDir
-        .listSync()
-        .whereType<File>()
-        .where((element) => !path.basename(element.path).startsWith('.'))
-        .toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
-
-    // 封面图片数据
-    imageData = fileList.first.readAsBytesSync();
-    coverName = '#cover${path.extension(fileList.first.path)}';
-    filePath = fileList.first.path.toLowerCase();
-
-    // 模板数据
-    fileNameList = fileList
-        .map(
-          (e) => {
-            'withoutExtension': path.basenameWithoutExtension(e.path),
-            'name': path.basename(e.path),
-            'extension': path.extension(e.path) == '.jpg'
-                ? 'jpeg'
-                : path.extension(e.path).split('.').last.toLowerCase(),
-          },
-        )
-        .toList()
-      ..sort((a, b) => a['name']!.compareTo(b['name']!));
-
-    // 图片复制到 resourcesPath
-    for (final file in fileList) {
-      File(file.path)
-          .copySync(path.join(resourcesPath, path.basename(file.path)));
-    }
+    final name = '$stem$ext';
+    await File(file).copy(path.join(resourcesPath, name));
+    fileNameList.add({
+      'withoutExtension': stem,
+      'name': name,
+      'extension': ext == '.jpg' ? 'jpeg' : ext.substring(1),
+    });
   }
 
   final image = pimage.decodeImage(imageData);
@@ -171,29 +113,6 @@ Future<String> buildEpub(GalleryTask task, {String? tempPath}) async {
   // 获取主色
   final dColor = paletteGenerator.darkMutedColor?.color ?? Colors.black;
 
-  // final backgroundImage = pimage.Image(
-  //   width: image.width,
-  //   height: (image.width * 4 / 3).round(),
-  // );
-
-  // final backgroundImage_ = backgroundImage.fill(
-  //   pimage.ColorRgba8(
-  //     dColor.red,
-  //     dColor.green,
-  //     dColor.blue,
-  //     dColor.alpha,
-  //   ),
-  // );
-
-  // final pimage.Image cover = pimage.copyResize(
-  //   pimage.copyInto(
-  //     backgroundImage,
-  //     image,
-  //     center: true,
-  //   ),
-  //   width: 1200,
-  // );
-
   final backgroundColor = pimage.ColorRgba8(
     dColor.red,
     dColor.green,
@@ -205,10 +124,7 @@ Future<String> buildEpub(GalleryTask task, {String? tempPath}) async {
 
   logger.d('${cover.width} ${cover.height}');
 
-  final List<int> coverImage =
-      filePath.endsWith('.jpg') || filePath.endsWith('.jpeg')
-          ? pimage.encodeJpg(cover, quality: 80)
-          : pimage.encodeNamedImage(filePath, cover)!;
+  final coverImage = pimage.encodeJpg(cover, quality: 80);
 
   File(path.join(resourcesPath, coverName)).writeAsBytesSync(coverImage);
 
@@ -216,34 +132,43 @@ Future<String> buildEpub(GalleryTask task, {String? tempPath}) async {
   final environment = Environment();
 
   // index 模板内容读取
-  final indexTemplateText = await rootBundle
-      .loadString('assets/templates/epub/OEBPS/content/index.html.tpl');
+  final indexTemplateText = await rootBundle.loadString(
+    'assets/templates/epub/OEBPS/content/index.html.tpl',
+  );
   final indexTemplate = environment.fromString(indexTemplateText);
 
   // metadata 模板内容读取
-  final metadataTemplateText = await rootBundle
-      .loadString('assets/templates/epub/OEBPS/metadata.xml.tpl');
+  final metadataTemplateText = await rootBundle.loadString(
+    'assets/templates/epub/OEBPS/metadata.xml.tpl',
+  );
   final metadataTemplate = environment.fromString(metadataTemplateText);
 
   // toc 模板内容读取
-  final tocTemplateText =
-      await rootBundle.loadString('assets/templates/epub/OEBPS/toc.ncx.tpl');
+  final tocTemplateText = await rootBundle.loadString(
+    'assets/templates/epub/OEBPS/toc.ncx.tpl',
+  );
   final tocTemplate = environment.fromString(tocTemplateText);
 
+  final title = htmlEscape.convert(task.title);
+  final uid = 'urn:eros:gallery:${task.gid}';
   // 写入index
   for (final _imgFile in fileNameList) {
     final _xhtml = indexTemplate.render({
       'fileName': _imgFile['name'],
+      'title': title,
     });
     final _xhtmlFile = File(
-        path.join(contentPath, 'index_${_imgFile['withoutExtension']}.xhtml'));
+      path.join(contentPath, 'index_${_imgFile['withoutExtension']}.xhtml'),
+    );
     _xhtmlFile.createSync(recursive: true);
     _xhtmlFile.writeAsStringSync('$_xhtml');
   }
 
   // 写入 metadata.opf
   final metadata = metadataTemplate.render({
-    'mainTitle': htmlEscape.convert(task.title.shortTitle),
+    'title': title,
+    'language': 'und',
+    'uid': uid,
     'fileNameList': fileNameList,
     'coverName': coverName,
     'coverExtension': path.extension(coverName) == '.jpg'
@@ -255,12 +180,10 @@ Future<String> buildEpub(GalleryTask task, {String? tempPath}) async {
   metadataFile.writeAsStringSync(metadata);
 
   // 写入 toc.ncx
-  final toc = tocTemplate.render();
+  final toc = tocTemplate.render({'title': title, 'uid': uid});
   final tocFile = File(path.join(oebpsPath, 'toc.ncx'));
   tocFile.createSync();
   tocFile.writeAsStringSync('$toc');
-
-  return _tempPath;
 }
 
 enum CoverTransformType {
@@ -280,10 +203,7 @@ enum CoverTransformType {
   fillWidth,
 }
 
-pimage.Image _buildCover(
-  pimage.Image image,
-  pimage.Color backgroundColor,
-) {
+pimage.Image _buildCover(pimage.Image image, pimage.Color backgroundColor) {
   pimage.Image cover = image;
 
   const coverAspectRatio = 3 / 2;

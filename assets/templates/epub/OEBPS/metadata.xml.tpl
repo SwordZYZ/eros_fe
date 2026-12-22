@@ -1,6 +1,7 @@
 <?xml version="1.0"  encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="calibre_id">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf" xmlns:Txt2ePub="http://no722.cocolog-nifty.com/blog/metadata">
+    <dc:identifier id="calibre_id">{{ uid }}</dc:identifier>
     <dc:title>{{ title }}</dc:title>
     <dc:creator opf:role="aut" opf:file-as="e-hentai.org">e-hentai.org</dc:creator>
     {# <dc:contributor opf:role="bkp" opf:file-as="ChainLP">ChainLP (0.0.40.17) [http://no722.cocolog-nifty.com/blog/]</dc:contributor> #}
@@ -25,7 +26,7 @@
     <item id="idcss" href="content/resources/index_0.css" media-type="text/css"/>
     <item id="cover" href="content/resources/{{ coverName }}" media-type="image/{{ coverExtension }}"/>
   </manifest>
-  <spine>
+  <spine toc="ncx">
     {%- for fileName in fileNameList %}
     <itemref idref="index{{ fileName.withoutExtension }}"/>
     {%- endfor %}

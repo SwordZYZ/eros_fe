@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:archive/archive_io.dart';
 import 'package:enum_to_string/enum_to_string.dart';
 import 'package:eros_fe/common/controller/archiver_download_controller.dart';
+import 'package:eros_fe/common/controller/download/gallery_export.dart';
+import 'package:eros_fe/common/controller/download/gallery_task_backup.dart';
 import 'package:eros_fe/common/controller/download_controller.dart';
-import 'package:eros_fe/common/epub/epub_builder.dart';
 import 'package:eros_fe/common/global.dart';
 import 'package:eros_fe/extension.dart';
 import 'package:eros_fe/generated/l10n.dart';
@@ -15,7 +15,7 @@ import 'package:eros_fe/store/db/entity/gallery_image_task.dart';
 import 'package:eros_fe/store/db/entity/gallery_task.dart';
 import 'package:eros_fe/utils/logger.dart';
 import 'package:eros_fe/utils/toast.dart';
-import 'package:eros_fe/utils/utility.dart';
+import 'package:eros_fe/utils/utility.dart' show downloadStatusToInt;
 import 'package:eros_fe/utils/vibrate.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
@@ -25,14 +25,13 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as path;
 import 'package:share_plus/share_plus.dart';
-import 'package:shared_storage/shared_storage.dart' as ss;
 
 enum DownloadType {
   gallery,
   archiver,
 }
 
-typedef FunctionExport = Future Function();
+enum TaskFileAction { share, export, import }
 
 const String idDownloadArchiverView = 'DownloadArchiverView';
 const String idDownloadGalleryItem = 'DownloadGalleryItem';
@@ -215,9 +214,9 @@ class DownloadViewController extends GetxController {
         ?.insertItem(index ?? archiverTasks.length - 1);
   }
 
-  void onGalleryLongPress(GalleryTask task) {
+  void onGalleryLongPress(BuildContext context, GalleryTask task) {
     vibrateUtil.medium();
-    _showLongPressSheet(task: task);
+    _showLongPressSheet(task: task, anchor: context);
   }
 
   void onArchiverLongPress(int index) {
@@ -229,6 +228,7 @@ class DownloadViewController extends GetxController {
   Future<void> _showLongPressSheet({
     GalleryTask? task,
     int? archiveIndex,
+    BuildContext? anchor,
   }) async {
     assert((task == null) != (archiveIndex == null));
     final BuildContext context = Get.context!;
@@ -269,7 +269,7 @@ class DownloadViewController extends GetxController {
                 CupertinoActionSheetAction(
                   onPressed: () {
                     Get.back();
-                    _showExportSheet(task: task);
+                    _showExportSheet(anchor!, task!);
                   },
                   child: Text(
                     L10n.of(context).export,
@@ -334,153 +334,46 @@ class DownloadViewController extends GetxController {
         });
   }
 
-  Future<void> _showExportSheet({GalleryTask? task}) async {
-    if (task == null) {
+  Future<void> _showExportSheet(BuildContext anchor, GalleryTask task) async {
+    final format = await showCupertinoModalPopup<GalleryFormat>(
+      context: anchor,
+      builder: (context) => CupertinoActionSheet(
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(context),
+          child: Text(L10n.of(context).cancel),
+        ),
+        actions: [
+          for (final format in GalleryFormat.values)
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.pop(context, format),
+              child: Text(format.name.toUpperCase()),
+            ),
+        ],
+      ),
+    );
+    if (format == null || !anchor.mounted) {
       return;
     }
-    await showCupertinoModalPopup<void>(
-        context: Get.context!,
-        builder: (BuildContext context) {
-          return CupertinoActionSheet(
-            cancelButton: CupertinoActionSheetAction(
-                onPressed: () {
-                  Get.back();
-                },
-                child: Text(L10n.of(context).cancel)),
-            actions: <Widget>[
-              // ZIP
-              CupertinoActionSheetAction(
-                onPressed: () {
-                  logger.d('导出zip');
-                  Get.back();
-
-                  _exportZip(context, task);
-                },
-                child: const Text(
-                  'ZIP',
-                ),
-              ),
-              // ZIP
-              CupertinoActionSheetAction(
-                onPressed: () {
-                  logger.d('导出epub');
-                  Get.back();
-                  _exportEpub(context, task);
-                },
-                child: const Text(
-                  'EPUB',
-                ),
-              ),
-            ],
-          );
+    await _runFileAction(() async {
+      final workspace = await Directory(Global.tempPath).createTemp('gallery-');
+      try {
+        if (!anchor.mounted) {
+          return;
+        }
+        final file = await _withProgress(anchor, () async {
+          final pages = await getImageTasks(task.gid);
+          if (!identical(galleryTaskMap[task.gid], task) || pages.isEmpty) {
+            throw const FileSystemException('Gallery changed or unavailable');
+          }
+          return exportGallery(task, pages, format, workspace);
         });
-  }
-
-  Future<String?> _exportZip(BuildContext context, GalleryTask task) async {
-    logger.d('export zip , dir path ${task.dirPath}');
-    if (task.dirPath == null) {
-      return null;
-    }
-
-    final zipPath = await _exportGallery(context, () => _compZip(task));
-
-    if (zipPath != null) {
-      Share.shareXFiles([XFile(zipPath)]);
-    }
-    return null;
-  }
-
-  Future<String?> _compZip(GalleryTask task) async {
-    final tempPath = path.join(Global.extStoreTempPath, 'export_temp');
-    Directory tempDir = Directory(tempPath);
-    if (tempDir.existsSync()) {
-      tempDir.deleteSync(recursive: true);
-    }
-    tempDir.createSync(recursive: true);
-
-    // 打包zip
-    final encoder = ZipFileEncoder();
-    final zipPath = path.join(
-        Global.extStoreTempPath, 'zip', '${task.gid}_${task.title}.zip');
-    encoder.create(zipPath);
-
-    if (task.realDirPath?.isContentUri ?? false) {
-      // SAF list files
-      const columns = <ss.DocumentFileColumn>[
-        ss.DocumentFileColumn.displayName,
-        ss.DocumentFileColumn.size,
-        ss.DocumentFileColumn.lastModified,
-        ss.DocumentFileColumn.id,
-        ss.DocumentFileColumn.mimeType,
-      ];
-      final onFileLoaded =
-          ss.listFiles(Uri.parse(task.realDirPath!), columns: columns);
-
-      await for (final domFile in onFileLoaded) {
-        final bytes = await domFile.getContent();
-        if (bytes == null) {
-          continue;
+        if (file != null && anchor.mounted) {
+          await _share(anchor, file);
         }
-        final filePath = path.join(tempPath, domFile.name);
-        File(filePath).writeAsBytesSync(bytes);
-        encoder.addFile(File(filePath));
+      } finally {
+        await workspace.delete(recursive: true);
       }
-    } else {
-      // 添加文件
-      final galleryDir = Directory(task.realDirPath!);
-      for (final imgFile in galleryDir.listSync()) {
-        if ((await FileSystemEntity.type(imgFile.path)) ==
-            FileSystemEntityType.file) {
-          final srcFile = File(imgFile.path);
-          encoder.addFile(srcFile);
-        }
-      }
-    }
-
-    if (kDebugMode) {
-      // _zipPath len
-      final file = File(zipPath);
-      logger.d('zip file len ${file.lengthSync()}');
-    }
-
-    encoder.close();
-    return zipPath;
-  }
-
-  Future<String?> _exportEpub(BuildContext context, GalleryTask task) async {
-    logger.d('export epub , dir path ${task.dirPath}');
-    if (task.dirPath == null) {
-      return null;
-    }
-
-    final exportFilePath =
-        await _exportGallery(context, () => _buildEpub(task));
-
-    if (exportFilePath != null) {
-      Share.shareXFiles([XFile(exportFilePath)]);
-    }
-    return null;
-  }
-
-  Future<String?> _buildEpub(GalleryTask task) async {
-    loggerTime.t('start buildEpub');
-    final tempEpubPath = await buildEpub(task);
-    loggerTime.t('end buildEpub');
-
-    final title = task.title.replaceAll(RegExp(r'[/:*"<>|]'), '_');
-
-    // 打包epub文件
-    final epubPath =
-        path.join(Global.extStoreTempPath, 'epub', '${task.gid}_$title.epub');
-    await compute(isolateCompactDirToZip, [epubPath, tempEpubPath]);
-
-    if (kDebugMode) {
-      // _epubPath len
-      final file = File(epubPath);
-      logger.d('epub file len ${file.lengthSync()}');
-    }
-
-    return epubPath;
+    });
   }
 
   // gallery 暂停任务
@@ -507,212 +400,149 @@ class DownloadViewController extends GetxController {
     update(['${idDownloadGalleryItem}_$gid']);
   }
 
-  Future<String?> _writeTaskInfoFile() async {
-    throw UnimplementedError();
-    /*
-    // 创建zip文件
-    final encoder = ZipFileEncoder();
-    final _zipPath = _getLocalFilePath();
-    encoder.create(_zipPath);
+  bool _busy = false;
 
-    // 临时db
-    final tempDBPath = path.join(Global.tempPath, 'export', EHConst.DB_NAME);
-    final tempDBFile = File(tempDBPath);
-    if (tempDBFile.existsSync()) {
-      tempDBFile.deleteSync(recursive: true);
-    }
-
-    final ehDb = await Global.getDatabase();
-    final allImageTasks = await ehDb.imageTaskDao.findAllTasks();
-    final allTasks = await ehDb.galleryTaskDao.findAllGalleryTasks();
-
-    // 导出任务数据表到临时db中
-    final tempDB = await Global.getDatabase(path: tempDBPath);
-    await tempDB.imageTaskDao.insertOrReplaceImageTasks(allImageTasks);
-    // await tempDB.galleryTaskDao.insertOrReplaceTasks(allTasks);
-    tempDB.close();
-
-    // 添加文件
-    encoder.addFile(tempDBFile);
-
-    encoder.close();
-    return _zipPath;
-    */
-  }
-
-  Future<void> _readTaskInfoFile(File importFile) async {
-    throw UnimplementedError();
-    /*
-    final decoder = ZipDecoder();
-    final archive = decoder.decodeBytes(importFile.readAsBytesSync());
-    final archivePath = path.join(Global.tempPath, 'archive');
-
-    for (final file in archive) {
-      final filename = file.name;
-      if (file.isFile && filename == EHConst.DB_NAME) {
-        final data = file.content as List<int>;
-        File(path.join(archivePath, filename))
-          ..createSync(recursive: true)
-          ..writeAsBytesSync(data);
-      } else {
-        Directory(path.join(archivePath, filename)).create(recursive: true);
-      }
-    }
-
-    final _pathImportDB = path.join(archivePath, EHConst.DB_NAME);
-    final _importDBFile = File(_pathImportDB);
-    if (!_importDBFile.existsSync()) {
+  Future<void> _runFileAction(Future<void> Function() action) async {
+    if (_busy) {
+      showToast(L10n.current.processing);
       return;
     }
-
-    final importDb = await Global.getDatabase(path: _pathImportDB);
-    final allImageTasks = await importDb.imageTaskDao.findAllTasks();
-    final allTasks = await importDb.galleryTaskDao.findAllGalleryTasks();
-
-    logger.d('import task ${allTasks.length}');
-
-    // 从临时db导入任务数据
-    final ehDB = await Global.getDatabase();
-
-    final taskMap = <int, GalleryTask?>{};
-    final taskCompletMap = <int, int>{};
-
-    // 导入 imagetask
-    for (final imageTask in allImageTasks) {
-      late GalleryTask? _task;
-      if (taskMap[imageTask.gid] != null) {
-        _task = taskMap[imageTask.gid];
-      } else {
-        _task = allTasks
-            .firstWhereOrNull((element) => element.gid == imageTask.gid);
-        taskMap[imageTask.gid] = _task;
-      }
-      if (_task == null || _task.realDirPath == null) {
-        continue;
-      }
-
-      final _filePath = path.join(_task.realDirPath!, imageTask.filePath);
-      // logger.d(_filePath);
-
-      taskCompletMap.putIfAbsent(imageTask.gid, () => 0);
-      if (File(_filePath).existsSync()) {
-        // logger.d(
-        //     'insertOrReplaceImageTask complete ${imageTask.gid}/${imageTask.filePath}');
-        await ehDB.imageTaskDao.insertOrReplaceImageTask(
-            imageTask.copyWith(status: TaskStatus.complete.value));
-        taskCompletMap.update(imageTask.gid, (val) => val + 1,
-            ifAbsent: () => 1);
-      } else {
-        // logger.d(
-        //     'insertOrReplaceImageTask enqueued ${imageTask.gid}/${imageTask.filePath}');
-        await ehDB.imageTaskDao.insertOrReplaceImageTask(
-            imageTask.copyWith(status: TaskStatus.enqueued.value));
-      }
-    }
-
-    // 导入task
-    final allOriTasks = await ehDB.galleryTaskDao.findAllGalleryTasks();
-    for (final task in allTasks) {
-      GalleryTask? _oriTask =
-          allOriTasks.firstWhereOrNull((element) => element.gid == task.gid);
-      // 插入新的任务
-      if (_oriTask == null) {
-        final _task = task.copyWith(
-          coverImage: '',
-          status: TaskStatus.paused.value,
-          completCount: taskCompletMap[task.gid] ?? 0,
-        );
-        logger.d('insert ${_task.toString()}');
-        // await ehDB.galleryTaskDao.insertTask(_task);
-        await isarHelper.putGalleryTask(_task, replaceOnConflict: false);
-        _downloadController.dState.galleryTaskMap[_task.gid] = _task;
-      }
-    }*/
-  }
-
-  String _getLocalFilePath() {
-    final DateTime now = DateTime.now();
-    final DateFormat formatter = DateFormat('yyyyMMdd_HHmmss');
-    final String nowTime = formatter.format(now);
-    return path.join(Global.appDocPath, 'FEhDownloadTask_$nowTime.zip');
-  }
-
-  Future shareTaskInfoFile() async {
-    final tempFilePath = await _writeTaskInfoFile();
-    if (tempFilePath != null) {
-      Share.shareXFiles([XFile(tempFilePath)]);
-    }
-  }
-
-  Future exportTaskInfoFile() async {
+    _busy = true;
     try {
-      final tempFilePath = await _writeTaskInfoFile();
-      await requestManageExternalStoragePermission();
-      if (tempFilePath != null) {
-        final saveToDirPath = await FilePicker.platform.getDirectoryPath();
-        logger.d('$saveToDirPath');
-        if (saveToDirPath != null) {
-          final dstPath = path.join(saveToDirPath, path.basename(tempFilePath));
-          File(tempFilePath).copySync(dstPath);
-        }
-      }
-    } catch (e) {
-      showToast('$e');
-      rethrow;
+      await action();
+    } catch (error, stack) {
+      logger.e(
+        'Download file action failed: ${error.runtimeType}',
+        stackTrace: stack,
+      );
+      showToast(
+        error is FormatException ? '文件格式无效或任务数据不完整' : '操作失败，请检查文件、可用空间与读写权限',
+      );
+    } finally {
+      _busy = false;
     }
   }
 
-  Future importTaskInfoFile() async {
-    await requestManageExternalStoragePermission();
+  Future<void> handleTaskFile(BuildContext anchor, TaskFileAction action) =>
+      _runFileAction(() async {
+        if (action == TaskFileAction.import) {
+          final selected = await FilePicker.platform.pickFiles();
+          if (selected == null) {
+            return;
+          }
+          final selectedPath = selected.files.single.path;
+          if (selectedPath == null) {
+            throw const FormatException();
+          }
+          final file = File(selectedPath);
+          if (await file.length() > maxTaskBackupBytes) {
+            throw const FormatException();
+          }
+          final entries = await compute(
+            GalleryTaskBackup.decode,
+            await file.readAsBytes(),
+          );
+          final added = await _downloadController.importGalleryTasks(entries);
+          showToast('已导入 $added 个画廊任务，跳过 ${entries.length - added} 个已有任务');
+          return;
+        }
 
-    final FilePickerResult? result = await FilePicker.platform.pickFiles();
-    logger.d('import file $result');
-    if (result != null) {
-      final File _file = File(result.files.single.path!);
-      await _readTaskInfoFile(_file);
-      await _downloadController.initGalleryTasks();
-    }
+        final entries = await _downloadController.snapshotGalleryTasks();
+        final bytes = await compute(GalleryTaskBackup.encode, entries);
+        final stamp = DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now());
+        final name = 'FEhDownloadTask_$stamp.json';
+        if (!anchor.mounted) {
+          return;
+        }
+        if (action == TaskFileAction.export) {
+          final mobile = Platform.isIOS || Platform.isAndroid;
+          // file_picker stages mobile exports in Documents on iOS, even on cancel.
+          final staging = File(path.join(Global.appDocPath, name));
+          if (Platform.isIOS && await staging.exists()) {
+            throw const FileSystemException('Backup name already exists');
+          }
+          String? saved;
+          try {
+            saved = await FilePicker.platform.saveFile(
+              fileName: name,
+              bytes: mobile ? bytes : null,
+            );
+          } finally {
+            if (Platform.isIOS && saved != staging.path && await staging.exists()) {
+              await staging.delete();
+            }
+          }
+          if (saved == null) {
+            return;
+          }
+          if (!mobile) {
+            await File(saved).writeAsBytes(bytes, flush: true);
+          }
+          showToast('已导出 ${entries.length} 个画廊任务');
+          return;
+        }
+
+        final workspace = await Directory(Global.tempPath).createTemp('tasks-');
+        try {
+          final file = await File(
+            path.join(workspace.path, name),
+          ).writeAsBytes(bytes);
+          if (anchor.mounted) {
+            await _share(anchor, file);
+          }
+        } finally {
+          await workspace.delete(recursive: true);
+        }
+      });
+}
+
+// Re-read the visible anchor after asynchronous packaging and any iPad resize.
+Future<void> _share(BuildContext anchor, File file) async {
+  final box = anchor.findRenderObject() as RenderBox;
+  final view = View.of(anchor);
+  final bounds = Offset.zero & (view.physicalSize / view.devicePixelRatio);
+  final origin = (box.localToGlobal(Offset.zero) & box.size).intersect(bounds);
+  if (origin.isEmpty || !origin.isFinite) {
+    return;
+  }
+  final result = await SharePlus.instance.share(
+    ShareParams(files: [XFile(file.path)], sharePositionOrigin: origin),
+  );
+  if (result.status == ShareResultStatus.unavailable) {
+    showToast('无法打开系统分享');
   }
 }
 
-Future<String?> _exportGallery(
+Future<File?> _withProgress(
   BuildContext context,
-  FunctionExport funExport, {
-  FunctionExport? funcCancel,
-}) async {
-  Future<String?> showExportDialog() async {
-    return await showCupertinoDialog<String?>(
-      context: context,
-      builder: (BuildContext context) {
-        return CupertinoAlertDialog(
-          title: Text(L10n.of(context).processing),
-          content: GetBuilder<DownloadViewController>(
-            initState: (state) async {
-              final _path = await funExport();
-              Get.back(result: _path);
-            },
-            builder: (logic) {
-              return const CupertinoActivityIndicator(radius: 16);
-            },
-          ).paddingOnly(top: 10.0),
-          actions: [
-            CupertinoDialogAction(
-              child: Text(
-                L10n.of(context).cancel,
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: CupertinoColors.destructiveRed),
-              ),
-              onPressed: () {
-                funcCancel?.call();
-                Get.back();
-              },
-            ),
-          ],
-        );
-      },
-    );
+  Future<File> Function() build,
+) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final dialog = CupertinoDialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => CupertinoAlertDialog(
+      title: Text(L10n.of(context).processing),
+      content: const Padding(
+        padding: EdgeInsets.only(top: 10),
+        child: CupertinoActivityIndicator(radius: 16),
+      ),
+      actions: [
+        CupertinoDialogAction(
+          onPressed: () => Navigator.pop(context),
+          child: Text(L10n.of(context).cancel),
+        ),
+      ],
+    ),
+  );
+  navigator.push(dialog);
+  try {
+    final file = await build();
+    return dialog.isCurrent ? file : null;
+  } finally {
+    // A cancelled export must not pop whichever screen is now on top.
+    if (dialog.isActive) {
+      navigator.removeRoute(dialog);
+    }
   }
-
-  return await showExportDialog();
 }

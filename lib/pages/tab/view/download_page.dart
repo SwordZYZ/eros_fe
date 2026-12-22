@@ -239,15 +239,15 @@ class _DownloadTabState extends State<DownloadTab> {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  CupertinoButton(
+                  Builder(builder: (anchor) => CupertinoButton(
                     minimumSize: const Size(40, 40),
                     padding: const EdgeInsets.all(0),
-                    onPressed: _showExportDialog,
+                    onPressed: () => _showExportDialog(anchor),
                     child: const Icon(
                       CupertinoIcons.arrow_up_arrow_down_square_fill,
                       size: 28,
                     ),
-                  ),
+                  )),
                 ],
               )
             : null,
@@ -328,20 +328,19 @@ class _DownloadTabState extends State<DownloadTab> {
     });
   }
 
-  Future<void> _showExportDialog() async {
-    return showCupertinoDialog<void>(
-      context: Get.overlayContext!,
+  Future<void> _showExportDialog(BuildContext anchor) async {
+    final action = await showCupertinoDialog<TaskFileAction>(
+      context: anchor,
       barrierDismissible: true,
       builder: (BuildContext context) {
         return CupertinoAlertDialog(
           title: const Text('Import & Export'),
-          content: const Text('Import and Export download task'),
+          content: Text(Localizations.localeOf(context).languageCode == 'zh'
+              ? '仅处理画廊下载任务，不含图片和归档任务。导入会跳过已有任务。'
+              : 'Gallery tasks only. Images and archive tasks are excluded. Existing tasks are skipped.'),
           actions: [
             CupertinoDialogAction(
-              onPressed: () async {
-                Get.back();
-                controller.shareTaskInfoFile();
-              },
+              onPressed: () => Navigator.pop(context, TaskFileAction.share),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -352,10 +351,7 @@ class _DownloadTabState extends State<DownloadTab> {
               ),
             ),
             CupertinoDialogAction(
-              onPressed: () async {
-                Get.back();
-                controller.exportTaskInfoFile();
-              },
+              onPressed: () => Navigator.pop(context, TaskFileAction.export),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -366,10 +362,7 @@ class _DownloadTabState extends State<DownloadTab> {
               ),
             ),
             CupertinoDialogAction(
-              onPressed: () async {
-                Get.back();
-                await controller.importTaskInfoFile();
-              },
+              onPressed: () => Navigator.pop(context, TaskFileAction.import),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -383,6 +376,9 @@ class _DownloadTabState extends State<DownloadTab> {
         );
       },
     );
+    if (action != null && anchor.mounted) {
+      await controller.handleTaskFile(anchor, action);
+    }
   }
 }
 

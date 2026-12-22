@@ -164,7 +164,7 @@ class DownloadGalleryItem extends GetView<DownloadViewController> {
           '${galleryTask.gid}',
         );
       },
-      onLongPress: () => controller.onGalleryLongPress(galleryTask),
+      onLongPress: () => controller.onGalleryLongPress(context, galleryTask),
       child: _buildCardItem(context, complete, addTime: addTime),
     );
   }

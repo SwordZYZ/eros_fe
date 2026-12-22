@@ -10,6 +10,7 @@ import 'package:eros_fe/common/controller/download/download_task_manager.dart'
 import 'package:eros_fe/common/controller/download/gallery_files.dart';
 import 'package:eros_fe/common/controller/download/gallery_image_check.dart';
 import 'package:eros_fe/common/controller/download/gallery_slot_manager.dart';
+import 'package:eros_fe/common/controller/download/gallery_task_backup.dart';
 import 'package:eros_fe/common/controller/download/image_download_processor.dart';
 import 'package:eros_fe/common/controller/download/storage_adapter.dart';
 import 'package:eros_fe/common/service/controller_tag_service.dart';
@@ -150,9 +151,7 @@ class DownloadController extends GetxController {
       return;
     }
 
-    final String galleryDirName = path.join(
-      '${gid ?? gid0} - ${path.split(title).join('_').replaceAll(RegExp(r'[/:*"<>|,?]'), '_')}',
-    );
+    final galleryDirName = galleryDirectoryName(gid ?? gid0, title);
     String dirPath;
     try {
       dirPath = await _getGalleryDownloadPath(dirName: galleryDirName);
@@ -617,6 +616,43 @@ class DownloadController extends GetxController {
       }
       hiveHelper.setDownloadTaskMigration(true);
     }
+  }
+
+  Future<List<GalleryTaskBackup>> snapshotGalleryTasks() async {
+    final entries = <GalleryTaskBackup>[];
+    for (final task in await isarHelper.findAllGalleryTasks()) {
+      final images = await isarHelper.findImageTaskAllByGid(task.gid);
+      entries.add(GalleryTaskBackup(task, {
+        for (final image in images)
+          if (image.status == TaskStatus.complete.value && image.filePath != null)
+            image.ser: image.filePath!,
+      }));
+    }
+    return entries;
+  }
+
+  Future<int> importGalleryTasks(List<GalleryTaskBackup> entries) async {
+    final pending = <(GalleryTask, List<GalleryImageTask>)>[];
+    for (final entry in entries) {
+      final task = entry.task;
+      await _deletions[task.gid];
+      if (dState.galleryTaskMap.containsKey(task.gid) ||
+          await isarHelper.findGalleryTaskByGid(task.gid) != null) {
+        continue;
+      }
+      final directory = await _getGalleryDownloadPath(
+        dirName: galleryDirectoryName(task.gid, task.title),
+      );
+      pending.add(await entry.reconcile(directory));
+    }
+    final added = await isarHelper.restoreMissingGalleryDownloads(pending);
+    for (final task in added) {
+      dState.galleryTaskMap.putIfAbsent(task.gid, () => task);
+    }
+    if (added.isNotEmpty) {
+      _updateDownloadView();
+    }
+    return added.length;
   }
 
   Future<void> restoreGalleryTasks({bool init = false}) async {

@@ -8,7 +8,11 @@
 <meta name="dtb:totalPageCount" content="0"/>
 <meta name="dtb:maxPageNumber" content="0"/>
 </head>
-<docTitle><text>Table of Contents</text></docTitle>
+<docTitle><text>{{ title }}</text></docTitle>
 <navMap>
+<navPoint id="start" playOrder="1">
+<navLabel><text>{{ title }}</text></navLabel>
+<content src="content/index_0001.xhtml"/>
+</navPoint>
 </navMap>
 </ncx>

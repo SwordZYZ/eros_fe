@@ -315,13 +315,24 @@ class IsarHelper {
   // with an older .info left on disk.
   Future<void> restoreGalleryDownload(
       GalleryTask task, List<GalleryImageTask> images) async {
-    await isar.writeTxn(() async {
-      if (await isar.galleryTasks.get(task.gid) != null) {
-        return;
+    await restoreMissingGalleryDownloads([(task, images)]);
+  }
+
+  Future<List<GalleryTask>> restoreMissingGalleryDownloads(
+    List<(GalleryTask, List<GalleryImageTask>)> entries,
+  ) async {
+    return isar.writeTxn(() async {
+      final added = <GalleryTask>[];
+      for (final (task, images) in entries) {
+        if (await isar.galleryTasks.get(task.gid) != null) {
+          continue;
+        }
+        await isar.galleryImageTasks.where().gidEqualTo(task.gid).deleteAll();
+        await isar.galleryImageTasks.putAll(images);
+        await isar.galleryTasks.put(task);
+        added.add(task);
       }
-      await isar.galleryImageTasks.where().gidEqualTo(task.gid).deleteAll();
-      await isar.galleryImageTasks.putAll(images);
-      await isar.galleryTasks.put(task);
+      return added;
     });
   }
 
