@@ -4,6 +4,12 @@
 *.pyc
 *.swp
 .DS_Store
+._*
+__MACOSX/
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+.directory
 /.ios-development.lock
 .atom/
 .buildlog/
@@ -96,6 +102,51 @@ fonts/OpenMoji-Color.ttf
 
 # Local-only development and debugging tools
 /local_tools/
+/.agents/skills/verify-eros-ios/
+/.agents/skills/verify-eros-android/
+/docs/android-development.md
+/scripts/android_dev.py
+/scripts/android_dev.sh
+/scripts/android_toolchain.json
+/scripts/android_verify.py
+/scripts/gallery_fixture.py
+/scripts/tests/test_android_dev.py
+/scripts/tests/test_android_verify.py
+
+# Local iOS tooling and legacy workstation packaging commands
+/scripts/build_ipa.sh
+/scripts/build_ipa_.sh
+/scripts/dsym.sh
+/scripts/fvm_ipa.sh
+/scripts/fvm_ipa_nosign.sh
+/scripts/ios_common.sh
+/scripts/ios_dev.sh
+/scripts/ios_env_check.sh
+/scripts/ios_evidence.py
+/scripts/ios_lock.py
+/scripts/ios_logs.py
+/scripts/ios_prepare.sh
+/scripts/ios_simulator.py
+/scripts/ios_toolchain.json
+/scripts/reid.sh
+/scripts/tests/ios_lock_exit_check.py
+/scripts/tests/test_ios_ci_entry.py
+/scripts/tests/test_ios_evidence.py
+/scripts/tests/test_ios_lock.py
+/scripts/tests/test_ios_logs.py
+/scripts/zip.sh
+
+# Local signing, key material and package exports
+/grypt.key
+/git-crypt.key
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.mobileprovision
+*.apk
+*.aab
+/.bundle/
 
 # Local development and agent instructions
 /AGENTS.md

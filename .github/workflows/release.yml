@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Re-enable iOS after the device and Simulator development workflows are validated.
+        # iOS ships separately via ios-package.yml.
         target: ["android", "macos", "windows"]
 #        flutter_version: ["3.x"]
         flutter_channel: ["stable"]
@@ -75,19 +75,9 @@ jobs:
 #          restore-keys: |
 #            ${{ runner.os }}-pods-
 
-#      - name: Cache Pods (build ios)
-#        uses: actions/cache@v3
-#        if: matrix.target == 'ios'
-#        with:
-#          path: |
-#            ios/Pods
-#          key: ${{ runner.os }}-pods-${{ hashFiles('ios/Podfile.lock') }}
-#          restore-keys: |
-#            ${{ runner.os }}-pods-
-
       # git-crypt unlock
       - name: Unlock secrets (MacOS)
-        if: matrix.target == 'ios' || matrix.target == 'macos'
+        if: matrix.target == 'macos'
         run: |
           brew install git-crypt
           echo $GIT_CRYPT_KEY | base64 -d -o grypt.key
@@ -147,19 +137,6 @@ jobs:
       - name: Flutter version
         run: flutter --version
 
-      - name: Select Xcode 27.0
-        if: matrix.target == 'ios'
-        shell: bash
-        run: |
-          sudo xcode-select --switch /Applications/Xcode_27.0.app
-          xcodebuild -version
-          selected_xcode="$(xcodebuild -version | sed -n '1s/^Xcode //p')"
-          test "$selected_xcode" = "27.0"
-
-      - name: Install iOS CocoaPods
-        if: matrix.target == 'ios'
-        run: bundle install --jobs 4 --retry 3
-
       - name: Build resolve Swift dependencies
         if: matrix.target == 'macos'
         run: xcodebuild -resolvePackageDependencies -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release
@@ -176,26 +153,12 @@ jobs:
 #          grep cronet_http pubspec.yaml
 #          git stash
 
-      - name: ios disable impeller
-        if: matrix.target == 'ios' && matrix.suffix == '-canvas'
-        run: |
-          sed -i '' '/FLTEnableImpeller/{n; s/true/false/;}' ios/Runner/Info.plist
-
-      # - name: ios update dependencies
-      #   if: matrix.target == 'ios'
-      #   run: |
-      #     sed -i '' 's/flutter_inappwebview: .*/flutter_inappwebview: ^6.1.5/' pubspec.yaml
-
       - name: Flutter pub get
         run: |
           git config --global core.longpaths true
           flutter pub get --enforce-lockfile
           dart run build_runner build --delete-conflicting-outputs --fail-on-severe
           dart run intl_utils:generate
-
-      - name: Check iOS toolchain baseline
-        if: matrix.target == 'ios'
-        run: scripts/ios_env_check.sh
 
       - name: Fix system_network_proxy desktop registrants
         if: matrix.target == 'macos' || matrix.target == 'windows'
@@ -241,27 +204,6 @@ jobs:
       - name: Remove unsigned APKs
         if: matrix.target == 'android'
         run: rm -f build/app/outputs/apk/release/*-unsigned.apk
-
-      # 打包 ipa
-      - name: Build ios app
-        if: matrix.target == 'ios'
-        run: |
-          cp ios/Flutter/Local.xcconfig.example ios/Flutter/Local.xcconfig
-          sed -i '' 's/^IOS_DEVELOPMENT_BUNDLE_IDENTIFIER = .*/IOS_DEVELOPMENT_BUNDLE_IDENTIFIER = cn.honjow.fehv/' ios/Flutter/Local.xcconfig
-          cd ios && bundle exec pod install --deployment && cd ..
-          bundle exec flutter build ios --release --no-codesign --no-pub
-
-      - name: Thin app
-        if: matrix.target == 'ios'
-        run: sh scripts/thin-payload.sh build/ios/iphoneos/*.app
-
-      - name: Build ipa file
-        if: matrix.target == 'ios'
-        run: |
-          cd build
-          mkdir -p Payload
-          mv ios/iphoneos/*.app Payload
-          zip -9 ${{ env.PACKAGE_NAME }}${{ matrix.suffix }}_${{ env.app_version }}.ipa -r Payload
 
       # 打包 mac
       - name: Build mac app
@@ -340,7 +282,7 @@ jobs:
       - name: Upload to release
         uses: ncipollo/release-action@v1
         with:
-          artifacts: "/tmp/artifacts/release-apk/*.apk,/tmp/artifacts/release-ios*/*.ipa,/tmp/artifacts/release-*/*.zip"
+          artifacts: "/tmp/artifacts/release-apk/*.apk,/tmp/artifacts/release-*/*.zip"
           tag: ${{ github.ref_name }}
           bodyFile: changelog/v${{ env.app_version }}.md
           prerelease: contains(github.ref, 'pre')

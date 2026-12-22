@@ -98,6 +98,29 @@ ehentai译文数据库
 
 ## 编译相关
 
-如果需要自行编译的话 \
-复制 `lib/config.dart.sample` 为 `lib/config/config.dart` \
-复制 `lib/firebase_options_sample.dart` 为 `lib/firebase_options.dart`
+使用 Flutter 3.47.3（见 `.fvmrc`），将其 bin 目录加入 PATH，使用配套 Dart。
+在新检出的仓库根目录执行以下命令。Android 和 iOS 使用随源码提供的公开配置，无需 Firebase 凭据或 git-crypt 密钥。
+
+```sh
+flutter pub get --enforce-lockfile
+dart run build_runner build --delete-conflicting-outputs --fail-on-severe
+dart run intl_utils:generate
+```
+
+**Android** 使用 JDK 17、Android SDK 36、Build Tools 35.0.0 和 NDK 28.2.13676358。
+设置 JAVA_HOME 和 ANDROID_HOME，接受 SDK 许可。用 `flutter doctor -v` 核对 Flutter 实际选用的 Java 路径。
+若 Flutter 选用了其他 JDK，可用 `flutter config --jdk-dir="$JAVA_HOME"` 指定，注意这会影响当前用户的其他 Flutter 项目。
+执行 `flutter build apk --release`。
+未配置发行密钥时生成未签名 APK。
+
+**iOS** 使用 macOS、Xcode 27.2、Ruby（CI 使用 3.4.12）和 Bundler 4.0.20。
+
+```sh
+flutter precache --ios
+bundle install
+cp -n ios/Flutter/Local.xcconfig.example ios/Flutter/Local.xcconfig
+(cd ios && bundle exec pod install --deployment)
+bundle exec flutter build ios --release --no-codesign --no-pub
+```
+
+示例配置使用开发标识。发行版通过 [iOS 标签工作流](scripts/README.md)打包，安装前需要签名。

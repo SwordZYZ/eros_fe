@@ -1,0 +1,147 @@
+name: iOS build and package
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_validation:
+        description: 'Build the production entry point before running the simulator smoke test'
+        type: boolean
+        default: false
+  push:
+    branches: [for-ipad]
+    tags: ['ios-package/*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    if: github.event_name != 'push' || !github.event.deleted
+    # Official arm64 image includes Xcode 27.2 and an iOS 27.2 runtime.
+    # Each run still checks the actual versions; it never falls back to latest.
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      IOS_LOG_DIR: ${{ github.workspace }}/artifacts/ios-dev
+    steps:
+      - name: Validate the package tag before setting up Xcode and Flutter
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios-package/')
+        env:
+          PACKAGE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          component='(0|[1-9][0-9]*)'
+          pattern="^ios-package/($component\.$component\.$component)\+([1-9][0-9]*)$"
+          if [[ ! "$PACKAGE_TAG" =~ $pattern ]]; then
+            echo 'Expected ios-package/<major.minor.patch>+<positive build>, e.g. ios-package/1.9.2+635' >&2
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          build="${BASH_REMATCH[5]}"
+          {
+            echo "PACKAGE_VERSION=$version"
+            echo "PACKAGE_BUILD=$build"
+            echo "IPA_NAME=Eros-FE_$version+$build.ipa"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.3'
+          channel: stable
+          cache: true
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4.12'
+          bundler-cache: true
+      - name: Prepare locked dependencies
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version | sed -n 's/^Xcode //p')" = 27.2
+          flutter precache --ios
+          cp ios/Flutter/Local.xcconfig.example ios/Flutter/Local.xcconfig
+          flutter pub get --enforce-lockfile
+          dart run build_runner build --delete-conflicting-outputs --fail-on-severe
+          dart run intl_utils:generate
+          dart --packages=.dart_tool/package_config.json scripts/check_ipad_navigation.dart
+          (cd ios && bundle exec pod install --deployment)
+          python3 -m unittest discover -s scripts/tests -v
+
+      - name: Smoke test on a temporary iPad
+        id: smoke
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/ios-package/')
+        env:
+          RELEASE_VALIDATION: ${{ inputs.release_validation }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$IOS_LOG_DIR"
+          if [[ "$RELEASE_VALIDATION" == true ]]; then
+            bundle exec flutter build ios --simulator --debug --no-pub
+          fi
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-27-2
+          model=$(xcrun simctl list runtimes -j | python3 -c '
+          import json, sys
+          runtime = next(r for r in json.load(sys.stdin)["runtimes"]
+                         if r["identifier"] == sys.argv[1] and r["isAvailable"]
+                         and "arm64" in r["supportedArchitectures"])
+          ipads = [t for t in runtime["supportedDeviceTypes"] if t.get("productFamily") == "iPad"]
+          print(next((t for t in ipads if t["name"] == "iPad Pro 11-inch (M5)"), ipads[0])["identifier"])' "$runtime")
+          device=$(xcrun simctl create Eros-CI "$model" "$runtime")
+          trap 'xcrun simctl delete "$device"' EXIT
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          bundle exec flutter test integration_test/ios_smoke_test.dart --no-pub \
+            -d "$device" --reporter expanded 2>&1 | tee "$IOS_LOG_DIR/smoke.log"
+
+      - name: Build unsigned device Release
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          args=(--release --no-codesign --no-pub)
+          if [[ "$GITHUB_REF" == refs/tags/ios-package/* ]]; then
+            printf '%s\n' 'IOS_DEVELOPMENT_BUNDLE_IDENTIFIER = cn.honjow.fehv' 'IOS_DEVELOPMENT_TEAM =' > ios/Flutter/Local.xcconfig
+            args+=(--build-name="$PACKAGE_VERSION" --build-number="$PACKAGE_BUILD")
+          fi
+          bundle exec flutter build ios "${args[@]}"
+
+      - name: Verify dependency locks
+        run: git diff --exit-code HEAD -- pubspec.lock ios/Podfile.lock Gemfile.lock
+
+      - name: Validate and package the unsigned IPA
+        id: package
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios-package/')
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/$IPA_NAME"
+          python3 scripts/package_ipa.py build/ios/iphoneos "$output" "$PACKAGE_VERSION" "$PACKAGE_BUILD"
+          echo "ipa_path=$output" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned IPA (requires re-signing)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios-package/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: eros-fe-unsigned-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ steps.package.outputs.ipa_path }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Keep smoke output and Xcode results
+        if: always() && (steps.smoke.outcome == 'success' || steps.smoke.outcome == 'failure')
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-development-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/ios-dev/
+            build/ios/**/*.xcresult
+          if-no-files-found: warn
+          retention-days: 14

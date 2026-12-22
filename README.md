@@ -95,6 +95,32 @@ Translation
 
 ## About compiling
 
-flutter version is the latest release version \
-rename `lib/config/config.dart.sample` to `lib/config/config.dart` \
-rename `lib/firebase_options_sample.dart` to `lib/firebase_options.dart`
+Use Flutter 3.47.3 (see `.fvmrc`) and its bundled Dart on PATH. From a fresh
+checkout, use the included public configuration for Android and iOS. No Firebase
+credentials or git-crypt key are needed for these builds.
+
+```sh
+flutter pub get --enforce-lockfile
+dart run build_runner build --delete-conflicting-outputs --fail-on-severe
+dart run intl_utils:generate
+```
+
+**Android** requires JDK 17, Android SDK 36, Build Tools 35.0.0 and NDK
+28.2.13676358. Set JAVA_HOME and ANDROID_HOME and accept SDK licenses.
+Check the Java path with `flutter doctor -v`. If Flutter selects another JDK,
+`flutter config --jdk-dir="$JAVA_HOME"` pins the JDK for the current Flutter user
+across projects. Run `flutter build apk --release`. Without a release keystore
+the APK is unsigned.
+
+**iOS** uses macOS, Xcode 27.2, Ruby (CI uses 3.4.12) and Bundler 4.0.20.
+
+```sh
+flutter precache --ios
+bundle install
+cp -n ios/Flutter/Local.xcconfig.example ios/Flutter/Local.xcconfig
+(cd ios && bundle exec pod install --deployment)
+bundle exec flutter build ios --release --no-codesign --no-pub
+```
+
+The example uses a development identifier. For distribution, see the
+[tag and packaging instructions](scripts/README.md). Sign before installing.
