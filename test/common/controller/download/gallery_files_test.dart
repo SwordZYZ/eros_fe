@@ -11,6 +11,7 @@ import 'package:eros_fe/common/controller/download/gallery_image_check.dart';
 import 'package:eros_fe/common/controller/download/image_download_processor.dart';
 import 'package:eros_fe/common/controller/download/storage_adapter.dart';
 import 'package:eros_fe/common/controller/download_state.dart';
+import 'package:eros_fe/store/db/entity/gallery_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_storage/shared_storage.dart' as ss;
 
@@ -163,6 +164,55 @@ void main() {
   tearDown(() async {
     await dir.delete(recursive: true);
   });
+
+  test(
+    'legacy SAF gallery uses its exact parent grant for reads and writes',
+    () async {
+      GalleryTask task(String path) => GalleryTask(
+        gid: 1,
+        token: 't',
+        title: 'A',
+        dirPath: path,
+        fileCount: 1,
+      );
+      final old = task('$root%2FA');
+      final directory = old.realDirPath!;
+      expect(directory, folder);
+      expect(old.dirPath, '$root%2FA');
+      expect(task(folder).realDirPath, folder);
+      expect(directory.split('/document/').first, root);
+      expect(await docs.hasGrant(Uri.parse(directory)), isTrue);
+      await docs.publish(Uri.parse(directory), '0001.gif', body);
+      expect(
+        await isReadableGalleryPage(directory, '0001.gif', documents: docs),
+        isTrue,
+      );
+      for (final other in ['Books2', 'Books%2FChild', 'Other']) {
+        final path = task('${root.replaceFirst("Books", other)}%2FA');
+        expect(await docs.hasGrant(Uri.parse(path.realDirPath!)), isFalse);
+      }
+      final wrongVolume = task(
+        '${root.replaceFirst("AF01-173B", "primary")}%2FA',
+      );
+      expect(await docs.hasGrant(Uri.parse(wrongVolume.realDirPath!)), isFalse);
+      docs.writable = false;
+      expect(await docs.hasGrant(Uri.parse(directory)), isFalse);
+      for (final raw in [
+        root,
+        '/tmp/A',
+        '$root%2F..',
+        '$root%2F%2E',
+        '$root%2FA?x',
+        'content://other/tree/AF01-173B%3ABooks%2FA',
+      ]) {
+        expect(task(raw).realDirPath, raw);
+      }
+      expect(
+        task('$root%2FSub%2FNew%20%252F').realDirPath,
+        '$root%2FSub/document/AF01-173B%3ABooks%2FSub%2FNew%20%252F',
+      );
+    },
+  );
 
   test(
     'restore keeps external tree and child URI, rejects missing read/write grant',

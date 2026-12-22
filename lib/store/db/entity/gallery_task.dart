@@ -7,6 +7,39 @@ import 'package:path/path.dart' as path;
 
 part 'gallery_task.g.dart';
 
+// Older downloads appended an encoded gallery name directly to the picked
+// tree. ExternalStorageProvider needs the parent tree and a child document ID.
+String _galleryDirectory(String value) {
+  const prefix = 'content://com.android.externalstorage.documents/tree/';
+  if (!value.startsWith(prefix)) {
+    return value;
+  }
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.hasQuery || uri.hasFragment) {
+    return value;
+  }
+  try {
+    final parts = uri.pathSegments;
+    if (parts.length != 2 || parts.first != 'tree') {
+      return value;
+    }
+    final id = parts.last;
+    final colon = id.indexOf(':');
+    final slash = id.lastIndexOf('/');
+    if (colon <= 0 || slash <= colon || id.contains('\u0000')) {
+      return value;
+    }
+    final names = id.substring(colon + 1).split('/');
+    if (names.any((name) => name.isEmpty || name == '.' || name == '..')) {
+      return value;
+    }
+    final tree = Uri.encodeComponent(id.substring(0, slash));
+    return '$prefix$tree/document/${Uri.encodeComponent(id)}';
+  } on FormatException {
+    return value;
+  }
+}
+
 @CopyWith()
 @JsonSerializable()
 @Collection()
@@ -67,7 +100,7 @@ class GalleryTask {
       // logger.t('$pathList');
       return path.join(Global.appDocPath, pathList[1], pathList[0]);
     } else {
-      return dirPath;
+      return _galleryDirectory(dirPath!);
     }
   }
 
